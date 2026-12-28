@@ -29,8 +29,8 @@ export const monitoringSources = [
     id: "betsson-group",
     name: "Betsson Group",
     url: "https://betssongroup.com/feed/",
-    mode: "rss",
-    enabled: true,
+    mode: "manual",
+    enabled: false,
   },
   {
     id: "igaming-business",
