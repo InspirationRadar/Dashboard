@@ -1,14 +1,10 @@
-name: Deploy dashboard to GitHub Pages
+name: Deploy reset notice to GitHub Pages
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
-
-env:
-  VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-  VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
 
 permissions:
   contents: read
@@ -42,13 +38,11 @@ jobs:
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
-      - name: Upload Pages artifact
+      - name: Upload reset notice
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ./site
 
   deploy:
     environment:
