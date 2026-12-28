@@ -51,7 +51,7 @@ const RELEVANCE_MECHANICS = [
   },
   {
     label: "soutěže a predikce",
-    terms: ["contest", "contests", "competition", "competitions", "challenge", "challenges", "pick'em", "pick em", "prediction game", "prediction games", "prediction contest", "prediction contests", "fantasy", "leaderboard", "tournament", "bracket", "survivor"],
+    terms: ["contest", "contests", "customer competition", "fan competition", "prediction competition", "pick'em", "pick em", "prediction game", "prediction games", "prediction contest", "prediction contests", "weekly challenge", "weekly challenges", "fan challenge", "fan challenges", "prediction challenge", "prediction challenges", "group challenge", "group challenges", "fantasy contest", "fantasy contests", "leaderboard", "bracket", "survivor contest", "survivor contests"],
   },
   {
     label: "bonusy a odměny",
@@ -59,7 +59,7 @@ const RELEVANCE_MECHANICS = [
   },
   {
     label: "gamifikace",
-    terms: ["gamification", "gamified", "mission", "missions", "quest", "quests", "badge", "badges", "streak", "streaks", "levels", "points-based"],
+    terms: ["gamification", "gamified", "daily missions", "weekly missions", "quests", "badge", "badges", "levels", "points-based"],
   },
   {
     label: "zákaznická zkušenost",
@@ -133,6 +133,14 @@ const CORPORATE_EVENT_TERMS = [
   "license",
   "licence",
   "compliance",
+  "regulator",
+  "regulators",
+  "warns",
+  "warning",
+  "bill",
+  "draft bill",
+  "ban",
+  "banned",
 ];
 
 function escapeRegExp(value) {

@@ -105,6 +105,26 @@ test("does not mistake an acquisition mentioning a social product for a product 
   assert.match(result.relevance_reason, /korporátní nebo regulatorní událost/);
 });
 
+test("does not treat an operator challenge, regulatory mission or sports tournament as a product mechanic", () => {
+  for (const title of [
+    "MrQ trials livestreaming to challenge offshore dominance",
+    "Stake adds Serbia to its regulated market mission",
+    "Betano secures sponsorship of South American club competitions",
+    "Luckia adds EuroLeague to its sports sponsorship portfolio",
+  ]) {
+    assert.equal(classifyProductRelevance({ title }).relevance_status, "rejected", title);
+  }
+});
+
+test("rejects regulatory warnings about bonuses unless a product change is described", () => {
+  const result = classifyProductRelevance({
+    title: "Council warns against using prize competitions to fund Christmas spending",
+    summary: "A draft bill would ban gambling ads and free bets.",
+  });
+
+  assert.equal(result.relevance_status, "rejected");
+});
+
 test("does not use RSS category metadata as relevance evidence", () => {
   const result = classifyProductRelevance({
     title: "Quarterly financial update",
