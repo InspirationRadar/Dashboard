@@ -60,7 +60,7 @@ test("scores a concrete launched product mechanic as high relevance with evidenc
   assert.match(result.relevance_reason, /produktovou změnu/);
   assert.ok(result.relevance_evidence.includes("launches"));
   assert.ok(result.relevance_evidence.includes("social prediction"));
-  assert.ok(result.relevance_evidence.includes("challenges"));
+  assert.ok(result.relevance_evidence.includes("weekly challenges"));
 });
 
 test("scores a relevant mechanism without an explicit product change as medium", () => {
