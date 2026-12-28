@@ -1,22 +1,22 @@
-# Global Betting Innovation Dashboard
+# Globální radar inovací v sázení
 
-A first dashboard iteration for tracking comparative innovation themes across betting, contests, community, and bonuses.
+První verze dashboardu pro porovnávání nových nápadů v oblasti sázek, soutěží, komunity a bonusů po celém světě.
 
-## Public dashboard
+## Veřejný dashboard
 
-The site is published with GitHub Pages at <https://inspirationradar.github.io/Dashboard/>. Pushes to `main` build and deploy the app through `.github/workflows/deploy-pages.yml`.
+Dashboard je dostupný na adrese <https://inspirationradar.github.io/Dashboard/>. Každé odeslání změn do větve `main` spustí sestavení a nasazení aplikace pomocí `.github/workflows/deploy-pages.yml`.
 
-## Run locally
+## Spuštění na vlastním počítači
 
-Requires Node.js 18 or newer.
+Je potřeba Node.js 18 nebo novější. V kořenové složce projektu spusťte:
 
 ```sh
 npm install
 npm run dev
 ```
 
-Create a production build with `npm run build`.
+Produkční verzi vytvoříte příkazem `npm run build`.
 
-## Data status
+## Stav dat
 
-The current UI uses fictional, illustrative demo records only. It does not connect to live market sources, and the sample scores and operator profiles are not verified findings. Sample records live in `src/data.js` so they can later be replaced by an approved data integration.
+Aplikace používá pouze smyšlené ilustrační záznamy. Není připojena k živým zdrojům a ukázková skóre ani profily provozovatelů nejsou ověřenými zjištěními. Záznamy jsou v `src/data.js` a později je lze nahradit schválenou datovou integrací.
