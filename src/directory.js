@@ -35,7 +35,7 @@ function entryDetails(entry) {
 function createOrganization(groupId, section, entry) {
   const { name, regions = unknownRegion, interests = [], monitoringSourceId } = entryDetails(entry);
   return {
-    id: createId(name),
+    id: `org-${createId(name)}`,
     name,
     recordType: "organization",
     segments: [groupId],
@@ -186,7 +186,7 @@ export const trackedEntities = mergeRecords(
 function createSource(groupId, section, name, extra = {}) {
   const sections = [...new Set([section, ...(extra.sections ?? [])])].sort((a, b) => a - b);
   return {
-    id: createId(name),
+    id: `source-${createId(name)}`,
     name,
     recordType: "source",
     segments: [...new Set([groupId, ...(extra.segments ?? [])])],
