@@ -1,13 +1,11 @@
-# Reset repozitáře
+# Repository state
 
-Repozitář GitHub `InspirationRadar/Dashboard` zůstává zachován, aplikace Orbit a její RSS import byly odstraněny. GitHub Pages nyní publikuje pouze stručné oznámení o resetu.
+The application and RSS importer have been removed. GitHub Pages is republished as a blank document; repository Actions variables and the service-role secret have been removed. The repository and Pages settings remain.
 
 ## Supabase
 
-Reset repozitáře sám o sobě nemění externí projekt Supabase. Požadovaná data a schéma lze jednorázově odstranit spuštěním [`supabase/reset.sql`](supabase/reset.sql) v SQL Editoru příslušného projektu. Skript odstraňuje pouze tabulky `user_innovation_state`, `innovations`, `innovation_sources` a `monitor_status` v `public` schématu, včetně importovaných novinek a osobních stavů přečtení. Neodstraňuje uživatele Supabase Auth ani nastavení projektu.
+The repository reset does not change the hosted Supabase project. To remove the project data and schema, run [`supabase/reset.sql`](supabase/reset.sql) once in that project's SQL Editor. It drops only `public.user_innovation_state`, `public.innovations`, `public.innovation_sources`, and `public.monitor_status`, including imported news and per-user read state. It does not remove Supabase Auth users or project settings.
 
-Skript nepoužívá `CASCADE`: pokud na některou tabulku odkazuje cizí databázový objekt, transakce selže místo odstranění dalších objektů. Supabase nebylo z tohoto repozitáře změněno; data jsou smazána až po úspěšném spuštění skriptu.
+The script uses no `CASCADE`; if an unrelated database object depends on one of these tables, the transaction fails rather than deleting that object. The SQL has not been run, so hosted data is not yet confirmed deleted.
 
-## GitHub nastavení
-
-GitHub Pages zůstává nakonfigurované a nasazuje pouze statické oznámení ze složky `site`. Akční proměnné a tajné hodnoty repozitáře nebyly čteny ani měněny.
+The current blank Pages artifact is preserved. The repository deploy workflow will be removed after this blank document is published.
