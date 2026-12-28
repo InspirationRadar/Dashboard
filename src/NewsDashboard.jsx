@@ -93,7 +93,7 @@ function imageUrls(item) {
 
 function categoryMatches(item, selectedCategory) {
   if (selectedCategory === "all") return isRelevant(item);
-  if (selectedCategory === "other") return !isRelevant(item) || !targetCategoryIds.includes(item.category);
+  if (selectedCategory === "other") return !isRelevant(item);
   return isRelevant(item) && item.category === selectedCategory;
 }
 
@@ -810,7 +810,7 @@ function App() {
     community: items.filter((item) => isRelevant(item) && item.category === "community").length,
     contests: items.filter((item) => isRelevant(item) && item.category === "contests").length,
     bonuses: items.filter((item) => isRelevant(item) && item.category === "bonuses").length,
-    other: items.filter((item) => !isRelevant(item) || !targetCategoryIds.includes(item.category)).length,
+    other: items.filter((item) => !isRelevant(item)).length,
   };
   const showOther = selectedCategory === "other";
 
@@ -936,7 +936,7 @@ function App() {
 
             {showOther && (
               <p className="other-category-note">
-                Archiv obsahuje vyřazené zprávy bez doložené produktové mechaniky, položky s nedostatkem podkladů k ručnímu posouzení a relevantní podněty, které nešlo jednoznačně zařadit do komunity, soutěží nebo bonusů.
+                Archiv obsahuje jen vyřazené zprávy bez doložené produktové mechaniky a položky s nedostatkem podkladů k ručnímu posouzení. Relevantní produktové podněty bez jednoznačné kategorie zůstávají v přehledu „Relevantní novinky“.
               </p>
             )}
             {readError && <p className="inline-error" role="alert">{readError}</p>}
