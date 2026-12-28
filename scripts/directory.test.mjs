@@ -48,7 +48,7 @@ test("only previously approved discovery feeds are linked as automated sources",
   assert.ok(bettingStartups.segments.includes("tracked_focus"));
 
   const sections = new Set([...trackedEntities, ...discoverySources].flatMap((record) => record.sections));
-  assert.deepEqual([...sections].sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual([...sections].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 test("directory records keep typed, segmented, regional, and interest metadata", () => {
