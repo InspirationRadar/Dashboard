@@ -164,9 +164,9 @@ function mergeRecords(records) {
       existing.monitoringSourceId = record.monitoringSourceId;
     }
   }
-  const records = [...merged.values()];
+  const mergedRecords = [...merged.values()];
   const usedIds = new Set();
-  for (const record of records) {
+  for (const record of mergedRecords) {
     const baseId = record.id;
     let suffix = 2;
     while (usedIds.has(record.id)) {
@@ -175,7 +175,7 @@ function mergeRecords(records) {
     }
     usedIds.add(record.id);
   }
-  return records;
+  return mergedRecords;
 }
 
 export const trackedEntities = mergeRecords(
