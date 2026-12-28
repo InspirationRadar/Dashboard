@@ -1,6 +1,6 @@
-# Globální radar novinek v sázení
+# Orbit — přehled novinek
 
-Český news-first přehled veřejných zpráv o komunitě, soutěžích a bonusech pro klienty. Hlavní stránka slučuje novinky z automaticky sledovaných RSS kanálů; detail firmy/startupu ukazuje pouze položky, které RSS výslovně přiřadí této organizaci. Detail článku obsahuje dostupné shrnutí, zdroj, datum, kategorii, region a obrázky uvedené v RSS.
+Český news-first přehled veřejných zpráv o komunitě, soutěžích a bonusech pro klienty. Hlavní stránka slučuje novinky z automaticky sledovaných RSS kanálů; detail firmy/startupu ukazuje pouze položky, které RSS výslovně přiřadí této organizaci. Detail článku obsahuje dostupné shrnutí, zdroj, datum, kategorii, region a obrázky uvedené v RSS. Samostatný adresář rozděluje subjekty z oddílů 1–6 dodaného seznamu a discovery zdroje z oddílů 7–10.
 
 Záznamy jsou neověřené podněty ze zdrojů, nikoli potvrzené inovace nebo úplný přehled trhu. Aplikace nepoužívá smyšlené firemní profily ani obrázky. Pokud RSS identitu subjektu neposkytne, zobrazí „Identita neuvedena“; články mimo tři sledované oblasti nebo bez jednoznačné kategorie jsou oddělené v záložce „Mimo výběr / nezařazeno“.
 
@@ -24,15 +24,20 @@ npm run build
 
 Aplikace načítá nejvýše 500 nejnovějších RSS záznamů na návštěvu. Bez Supabase konfigurace zobrazí stav, že data nejsou připojena; nevkládá ukázkové články. Prohlížení zůstává veřejné, přihlášení e-mailem a heslem je potřeba jen pro osobní stav přečtení synchronizovaný mezi zařízeními po přihlášení nebo obnovení stránky.
 
+## Adresář
+
+Adresář sdružuje firmy, startupy, platformy a dodavatele; opakované názvy jako Smartico, LOW6, Duolingo a Strava mají jeden záznam s více skupinami a zachovanými čísly oddílů. Každý záznam obsahuje typ, skupinu, region a dostupné zájmové štítky. Region se uvádí jen tam, kde jej dodaný seznam výslovně určil, jinak je „Region neurčen“.
+
+Oddíly 7–10 jsou evidované jako média, startupové databáze, konference/akcelerátory a UX/produktové zdroje, nikoli jako firmy. Neověřené adresy se nedoplňují odhadem. Zařazení do adresáře samo o sobě neznamená automatický monitoring ani potvrzení produktových funkcí; novinky se přiřadí jen při explicitní identifikaci v již schváleném RSS. Přehled se nezaměřuje na mechaniky podporující nadměrné hraní nebo utrácení.
+
 ## Schválené zdroje a jejich limity
 
 Týdenní workflow `.github/workflows/ingest-sources.yml` je naplánované na pondělí v 06:00 UTC a lze ho spustit ručně v GitHub Actions. Automatický import používá pouze:
 
-- Betsson Group — <https://betssongroup.com/feed/>
 - iGaming Business — <https://igamingbusiness.com/feed/>
 - SBC News — <https://sbcnews.co.uk/feed/>
 
-Genius Sports (<https://www.geniussports.com/newsroom/>) a Entain (<https://www.entaingroup.com/news-insights/latest-news/>) zůstávají ruční watchlist; automaticky se nestahují. Tento omezený soubor zdrojů nepředstavuje úplné globální ani startupové pokrytí.
+Betsson Group (<https://betssongroup.com/feed/>), Genius Sports (<https://www.geniussports.com/newsroom/>) a Entain (<https://www.entaingroup.com/news-insights/latest-news/>) zůstávají ruční watchlist; automaticky se nestahují. Ostatní zdroje z dodaného seznamu se automaticky nestahují, dokud není ověřen jejich přesný feed a samostatně schváleno připojení. Tento omezený soubor zdrojů nepředstavuje úplné globální ani startupové pokrytí.
 
 Název firmy nebo startupu se převezme jen z explicitních RSS polí pro organizaci, značku či startup. U oficiálního feedu Betsson Group se jako kontext zdroje používá Betsson Group; u mediálních zdrojů, které subjekt neuvedou ve strukturovaných RSS metadatech, se identita neodhaduje z autora ani pouhé zmínky v titulku. Kategorizace je konzervativní: položky patří do komunity, soutěží či bonusů jen při shodě s konkrétními výrazy; sázkové produkty jsou označené mimo výběr a nejednoznačné zprávy jsou nezařazené.
 

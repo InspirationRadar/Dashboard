@@ -7,6 +7,13 @@ import {
   regions,
   targetCategoryIds,
 } from "./data.js";
+import {
+  directoryGroupLabels,
+  directoryGroupOptions,
+  directoryTypeLabels,
+  discoverySources,
+  trackedEntities,
+} from "./directory.js";
 import { supabase, supabaseConfiguration } from "./supabaseClient.js";
 
 const UNKNOWN_ORGANIZATION = "__unknown__";
@@ -210,21 +217,61 @@ function NewsList({
   );
 }
 
-function OrganizationDetail({ name, items, allItems, onBack, onOpen, onOpenOrganization, ...readProps }) {
+function OrganizationDetail({ name, items, allItems, directoryEntry, onBack, onOpen, onOpenOrganization, ...readProps }) {
   const isUnknown = name === UNKNOWN_ORGANIZATION;
   const organizationNews = allItems.filter((item) => belongsToOrganization(item, name));
+  const monitoringSource = directoryEntry?.monitoringSourceId
+    ? monitoringSources.find((source) => source.id === directoryEntry.monitoringSourceId)
+    : null;
 
   return (
     <section className="detail-page">
       <button className="back-button" type="button" onClick={onBack}>← Zpět na přehled</button>
       <div className="detail-heading organization-detail-heading">
-        <span className="detail-kicker">PROFIL ORGANIZACE PODLE RSS</span>
+        <span className="detail-kicker">{directoryEntry ? "PROFIL Z ADRESÁŘE" : "PROFIL ORGANIZACE PODLE RSS"}</span>
         <h1>{isUnknown ? UNKNOWN_ORGANIZATION_LABEL : name}</h1>
         <p>
           {isUnknown
             ? "Zdrojové položky neobsahují spolehlivou identifikaci konkrétní firmy nebo startupu. Zobrazené novinky proto nejsou přiřazeny k odhadnuté značce."
-            : "Přehled novinek, u kterých RSS výslovně uvádí tuto organizaci. Záznamy jsou převzaté ze zdroje a samy o sobě nepotvrzují deklarované inovace."}
+            : directoryEntry
+              ? "Subjekt je uveden v adresáři podle dodaného seznamu. Zobrazené novinky se přiřazují pouze při výslovné identifikaci ve schváleném RSS."
+              : "Přehled novinek, u kterých RSS výslovně uvádí tuto organizaci. Záznamy jsou převzaté ze zdroje a samy o sobě nepotvrzují deklarované inovace."}
         </p>
+        {directoryEntry && (
+          <div className="directory-profile-meta">
+            <div>
+              <span className="field-label">Zařazení v adresáři</span>
+              <div className="directory-badges">
+                {directoryEntry.segments.map((groupId) => (
+                  <span className="directory-badge" key={groupId}>{directoryGroupLabels[groupId]}</span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="field-label">Region</span>
+              <strong>{directoryEntry.regions.map(regionName).join(", ")}</strong>
+            </div>
+            <div>
+              <span className="field-label">Oddíly seznamu</span>
+              <strong>{directoryEntry.sections.join(", ")}</strong>
+            </div>
+            {directoryEntry.interestTags.length > 0 && (
+              <div>
+                <span className="field-label">Oblasti zájmu z podkladu</span>
+                <div className="directory-badges">
+                  {directoryEntry.interestTags.map((tag) => <span className="directory-badge" key={tag}>{tag}</span>)}
+                </div>
+              </div>
+            )}
+            <p className="directory-monitoring-note">
+              {monitoringSource
+                ? monitoringSource.enabled
+                  ? `Přímý schválený RSS zdroj: ${monitoringSource.name} (automatický import).`
+                  : `Přímý zdroj ${monitoringSource.name} je pouze ruční watchlist; automatický import není zapnutý.`
+                : "Přímý automatický feed tohoto subjektu není nastaven. Novinky se zde objeví pouze tehdy, když jej výslovně identifikuje některý ze schválených RSS zdrojů."}
+            </p>
+          </div>
+        )}
         <div className="organization-stat">{organizationNews.length} {organizationNews.length === 1 ? "novinka" : "novinek"} v načteném archivu</div>
       </div>
       <NewsList items={items} onOpen={onOpen} onOpenOrganization={onOpenOrganization} {...readProps} />
@@ -324,6 +371,162 @@ function ArticleDetail({ item, onBack, onOpenOrganization }) {
   );
 }
 
+function DirectoryCard({ entry, onOpenOrganization }) {
+  const monitoringSource = entry.monitoringSourceId
+    ? monitoringSources.find((source) => source.id === entry.monitoringSourceId)
+    : null;
+  const isOrganization = entry.recordType === "organization";
+  const trackingLabel = monitoringSource
+    ? monitoringSource.enabled
+      ? "RSS · automatický import"
+      : "Ručně · bez automatického importu"
+    : isOrganization
+      ? "Watchlist · bez přímého RSS"
+      : "Katalog · import nezapnut";
+  const description = monitoringSource
+    ? monitoringSource.enabled
+      ? "Odkaz a stav odpovídají existujícímu schválenému zdroji."
+      : "Zdroj je v ručním watchlistu a automaticky se nestahuje."
+    : isOrganization
+      ? "Novinky se přiřadí pouze při výslovné identifikaci v některém ze schválených RSS zdrojů."
+      : "Záznam je discovery zdroj z dodaného seznamu; automatický sběr není zapnutý.";
+  const title = isOrganization ? (
+    <button type="button" onClick={() => onOpenOrganization(entry.name)}>{entry.name}</button>
+  ) : monitoringSource?.url ? (
+    <a href={monitoringSource.url} target="_blank" rel="noreferrer">
+      {entry.name}<span aria-hidden="true"> ↗</span>
+    </a>
+  ) : (
+    <span>{entry.name}</span>
+  );
+
+  return (
+    <article className="directory-card">
+      <div className="directory-card-top">
+        <span className={`directory-record-type ${entry.recordType}`}>{isOrganization ? "SUBJEKT" : "ZDROJ"}</span>
+        <span className={`directory-monitoring ${monitoringSource?.enabled ? "automatic" : ""}`}>{trackingLabel}</span>
+      </div>
+      <h2>{title}</h2>
+      {isOrganization && monitoringSource?.url && (
+        <a className="directory-source-link" href={monitoringSource.url} target="_blank" rel="noreferrer">
+          Otevřít související zdroj ↗
+        </a>
+      )}
+      <div className="directory-badges">
+        {entry.segments.map((groupId) => (
+          <span className="directory-badge" key={groupId}>{directoryGroupLabels[groupId]}</span>
+        ))}
+      </div>
+      <div className="directory-card-facts">
+        <span><strong>Region:</strong> {entry.regions.map(regionName).join(", ")}</span>
+        <span><strong>Sekce:</strong> {entry.sections.join(", ")}</span>
+      </div>
+      {entry.interestTags.length > 0 && (
+        <div className="directory-interest-tags">
+          {entry.interestTags.map((tag) => <span key={tag}>{tag}</span>)}
+        </div>
+      )}
+      <p className="directory-card-note">{description}</p>
+    </article>
+  );
+}
+
+function DirectoryPage({ onOpenOrganization }) {
+  const [query, setQuery] = useState("");
+  const [selectedType, setSelectedType] = useState("all");
+  const [selectedGroup, setSelectedGroup] = useState("all");
+  const [selectedRegion, setSelectedRegion] = useState("all");
+  const entries = [...trackedEntities, ...discoverySources];
+  const normalizedQuery = query.trim().toLocaleLowerCase("cs-CZ");
+  const visibleEntries = entries
+    .filter((entry) => selectedType === "all" || entry.recordType === selectedType)
+    .filter((entry) => selectedGroup === "all" || entry.segments.includes(selectedGroup))
+    .filter((entry) => selectedRegion === "all" || entry.regions.includes(selectedRegion))
+    .filter((entry) => {
+      if (!normalizedQuery) return true;
+      const searchText = [
+        entry.name,
+        ...entry.segments.map((groupId) => directoryGroupLabels[groupId]),
+        ...entry.interestTags,
+        ...entry.regions.map(regionName),
+      ].join(" ").toLocaleLowerCase("cs-CZ");
+      return searchText.includes(normalizedQuery);
+    })
+    .sort((left, right) => {
+      if (left.recordType !== right.recordType) return left.recordType === "organization" ? -1 : 1;
+      const sectionDifference = Math.min(...left.sections) - Math.min(...right.sections);
+      return sectionDifference || left.name.localeCompare(right.name, "cs");
+    });
+
+  return (
+    <section className="directory-page">
+      <div className="page-intro">
+        <div>
+          <span className="eyebrow">ADRESÁŘ · DODANÝ SEZNAM</span>
+          <h1>Firmy, platformy a zdroje</h1>
+          <p>
+            Adresář zahrnuje subjekty z oddílů 1–6 a discovery zdroje z oddílů 7–10.
+            Samotné zařazení není tvrzením o aktuálních funkcích ani o automatickém monitoringu.
+          </p>
+        </div>
+        <div className="intro-count">
+          <strong>{visibleEntries.length}</strong>
+          <span>z {entries.length} záznamů odpovídá filtrům</span>
+        </div>
+      </div>
+
+      <div className="directory-safety-note">
+        Přehled se zaměřuje na komunitu, soutěže a zákaznické výhody; nesleduje mechaniky podporující nadměrné hraní nebo utrácení.
+      </div>
+
+      <section className="directory-toolbar" aria-label="Filtry adresáře">
+        <label className="search-field">
+          <span aria-hidden="true">⌕</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Hledat název, oblast nebo zájem"
+            aria-label="Hledat v adresáři"
+          />
+        </label>
+        <label className="select-field">
+          <span>Typ</span>
+          <select value={selectedType} onChange={(event) => setSelectedType(event.target.value)}>
+            {Object.entries(directoryTypeLabels).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+          </select>
+        </label>
+        <label className="select-field">
+          <span>Skupina</span>
+          <select value={selectedGroup} onChange={(event) => setSelectedGroup(event.target.value)}>
+            <option value="all">Všechny skupiny</option>
+            {directoryGroupOptions.map((group) => <option value={group.id} key={group.id}>{group.label}</option>)}
+          </select>
+        </label>
+        <label className="select-field">
+          <span>Region</span>
+          <select value={selectedRegion} onChange={(event) => setSelectedRegion(event.target.value)}>
+            {regions.map((region) => <option value={region.id} key={region.id}>{region.label}</option>)}
+          </select>
+        </label>
+      </section>
+
+      {visibleEntries.length ? (
+        <div className="directory-grid">
+          {visibleEntries.map((entry) => (
+            <DirectoryCard key={`${entry.recordType}-${entry.id}`} entry={entry} onOpenOrganization={onOpenOrganization} />
+          ))}
+        </div>
+      ) : (
+        <div className="empty-news">
+          <span className="empty-news-icon" aria-hidden="true">⌕</span>
+          <h2>Pro tento výběr tu nic není</h2>
+          <p>Zkuste změnit typ, skupinu, region nebo hledaný výraz.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function App() {
   const [items, setItems] = useState([]);
   const [dataState, setDataState] = useState(supabase
@@ -343,6 +546,7 @@ function App() {
   const [readStateLoading, setReadStateLoading] = useState(false);
   const [readError, setReadError] = useState("");
   const [authPrompt, setAuthPrompt] = useState(false);
+  const [activeView, setActiveView] = useState("news");
 
   useEffect(() => {
     if (!supabase) return undefined;
@@ -523,6 +727,7 @@ function App() {
   }
 
   function openOrganization(name) {
+    setActiveView("news");
     setSelectedOrganization(name);
     setSelectedArticleId(null);
     setSelectedCategory("all");
@@ -532,6 +737,13 @@ function App() {
   }
 
   function goHome() {
+    setActiveView("news");
+    setSelectedOrganization(null);
+    setSelectedArticleId(null);
+  }
+
+  function openDirectory() {
+    setActiveView("directory");
     setSelectedOrganization(null);
     setSelectedArticleId(null);
   }
@@ -570,8 +782,21 @@ function App() {
           <span>orbit<span className="brand-period">.</span></span>
         </button>
         <nav className="header-links" aria-label="Hlavní navigace">
-          <button className={!selectedOrganization && !selectedArticle ? "active" : ""} type="button" onClick={goHome}>Novinky</button>
-          {!selectedOrganization && !selectedArticle && <a href="#sources">Sledované zdroje</a>}
+          <button
+            className={activeView === "news" && !selectedOrganization && !selectedArticle ? "active" : ""}
+            type="button"
+            onClick={goHome}
+          >
+            Novinky
+          </button>
+          <button
+            className={activeView === "directory" && !selectedOrganization ? "active" : ""}
+            type="button"
+            onClick={openDirectory}
+          >
+            Adresář
+          </button>
+          {activeView === "news" && !selectedOrganization && !selectedArticle && <a href="#sources">Sledované zdroje</a>}
         </nav>
         <AuthPanel
           supabase={supabase}
@@ -598,6 +823,7 @@ function App() {
             name={selectedOrganization}
             items={filteredItems}
             allItems={items}
+            directoryEntry={trackedEntities.find((entry) => entry.name === selectedOrganization)}
             onBack={goHome}
             onOpen={setSelectedArticleId}
             onOpenOrganization={openOrganization}
@@ -609,6 +835,8 @@ function App() {
             onToggleRead={toggleRead}
             onLoginRequired={() => setAuthPrompt(true)}
           />
+        ) : activeView === "directory" ? (
+          <DirectoryPage onOpenOrganization={openOrganization} />
         ) : (
           <>
             <section className="page-intro">
