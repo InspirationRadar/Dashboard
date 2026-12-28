@@ -1,10 +1,12 @@
-# Globální radar inovací v sázení
+# Globální radar novinek v sázení
 
-Český dashboard pro veřejné RSS kandidáty v oblastech sázek, soutěží, komunity a bonusů. Záznamy jsou pouze neověřené podněty z článků, nikoli potvrzené inovace nebo úplný přehled světového trhu.
+Český news-first přehled veřejných zpráv o komunitě, soutěžích a bonusech pro klienty. Hlavní stránka slučuje novinky z automaticky sledovaných RSS kanálů; detail firmy/startupu ukazuje pouze položky, které RSS výslovně přiřadí této organizaci. Detail článku obsahuje dostupné shrnutí, zdroj, datum, kategorii, region a obrázky uvedené v RSS.
+
+Záznamy jsou neověřené podněty ze zdrojů, nikoli potvrzené inovace nebo úplný přehled trhu. Aplikace nepoužívá smyšlené firemní profily ani obrázky. Pokud RSS identitu subjektu neposkytne, zobrazí „Identita neuvedena“; články mimo tři sledované oblasti nebo bez jednoznačné kategorie jsou oddělené v záložce „Mimo výběr / nezařazeno“.
 
 ## Veřejná aplikace a vývoj
 
-Dashboard je dostupný na <https://inspirationradar.github.io/Dashboard/>. Změny ve větvi `main` nasazuje workflow `.github/workflows/deploy-pages.yml`.
+Dashboard je dostupný na <https://inspirationradar.github.io/Dashboard/>. Změny ve větvi `main` nasazuje workflow `.github/workflows/deploy-pages.yml` až po úspěšných testech a sestavení.
 
 Je potřeba Node.js 20 nebo novější. Pro spuštění lokálně:
 
@@ -20,34 +22,33 @@ npm test
 npm run build
 ```
 
-Bez nastavených veřejných proměnných aplikace nadále funguje s jasně označenými smyšlenými ukázkovými záznamy. Produkční frontend používá pouze Supabase URL a veřejný anon klíč; tajný service-role klíč se nesmí dostat do aplikace v prohlížeči.
+Aplikace načítá nejvýše 500 nejnovějších RSS záznamů na návštěvu. Bez Supabase konfigurace zobrazí stav, že data nejsou připojena; nevkládá ukázkové články. Prohlížení zůstává veřejné, přihlášení e-mailem a heslem je potřeba jen pro osobní stav přečtení synchronizovaný mezi zařízeními po přihlášení nebo obnovení stránky.
 
-## Automatické a ruční zdroje
+## Schválené zdroje a jejich limity
 
-Týdenní workflow `.github/workflows/ingest-sources.yml` je naplánované na pondělí v 06:00 UTC a lze ho spustit ručně v GitHub Actions. Automatický import používá pouze tyto schválené RSS kanály:
+Týdenní workflow `.github/workflows/ingest-sources.yml` je naplánované na pondělí v 06:00 UTC a lze ho spustit ručně v GitHub Actions. Automatický import používá pouze:
 
 - Betsson Group — <https://betssongroup.com/feed/>
 - iGaming Business — <https://igamingbusiness.com/feed/>
 - SBC News — <https://sbcnews.co.uk/feed/>
 
-Genius Sports (<https://www.geniussports.com/newsroom/>) a Entain (<https://www.entaingroup.com/news-insights/latest-news/>) jsou pouze ruční watchlist; automaticky se nestahují. Sada zdrojů má regionální i tematické mezery a nepředstavuje úplné globální pokrytí.
+Genius Sports (<https://www.geniussports.com/newsroom/>) a Entain (<https://www.entaingroup.com/news-insights/latest-news/>) zůstávají ruční watchlist; automaticky se nestahují. Tento omezený soubor zdrojů nepředstavuje úplné globální ani startupové pokrytí.
 
-RSS položky se ukládají jako **neověření kandidáti**. Oblast a region se přiřadí jen při nalezení podložených výrazů ve zdrojových metadatech/textu; jinak zůstane hodnota „Nezařazeno“ nebo „Region neurčen“. Filtry pro oblast a region zahrnují i tyto nezařazené záznamy.
-Dashboard načítá nejvýše 500 nejnovějších kandidátů na jednu návštěvu.
+Název firmy nebo startupu se převezme jen z explicitních RSS polí pro organizaci, značku či startup. U oficiálního feedu Betsson Group se jako kontext zdroje používá Betsson Group; u mediálních zdrojů, které subjekt neuvedou ve strukturovaných RSS metadatech, se identita neodhaduje z autora ani pouhé zmínky v titulku. Kategorizace je konzervativní: položky patří do komunity, soutěží či bonusů jen při shodě s konkrétními výrazy; sázkové produkty jsou označené mimo výběr a nejednoznačné zprávy jsou nezařazené.
+
+Galerie zobrazuje pouze zabezpečené obrázkové adresy získané z RSS příloh, media tagů nebo vložených obrázků v obsahu feedu. Aplikace nenačítá stránky článků kvůli extrakci médií a nevytváří screenshoty. Pokud feed obrázek neposkytne, detail to výslovně uvede; RSS může být stručné, nemusí obsahovat plný text, obrázky ani identitu organizace.
 
 ## Aktivace Supabase
 
-Veřejné prohlížení zůstává dostupné i bez Supabase. Týdenní sběr a synchronizace stavu přečtení mezi zařízeními se aktivují až po dokončení všech následujících kroků:
+Veřejné prohlížení je oddělené od konfigurace Supabase. Týdenní import a ukládání přečtených položek se aktivují až po dokončení těchto kroků:
 
-1. Vytvořte Supabase projekt a spusťte v jeho SQL editoru celý soubor [`supabase/schema.sql`](supabase/schema.sql). Ten založí tabulky, veřejné čtení RSS kandidátů a pravidla RLS pro osobní stav přečtení.
+1. Vytvořte Supabase projekt a spusťte v jeho SQL editoru celý soubor [`supabase/schema.sql`](supabase/schema.sql). Soubor bezpečně doplní sloupce pro organizace a obrázky i v již vytvořené tabulce.
 2. V Supabase Auth zapněte registraci a přihlášení e-mailem a heslem. Pro produkční doručování potvrzovacích e-mailů nakonfigurujte vlastní SMTP službu.
 3. V Auth URL konfiguraci přidejte do povolených přesměrování `https://inspirationradar.github.io/Dashboard/` a pro místní vývoj `http://localhost:5173/`.
 4. V nastavení GitHub repozitáře **Settings → Secrets and variables → Actions** vytvořte:
    - proměnnou `VITE_SUPABASE_URL` s URL projektu,
    - proměnnou `VITE_SUPABASE_ANON_KEY` s veřejným anon klíčem,
    - tajný klíč `SUPABASE_SERVICE_ROLE_KEY` se service-role klíčem projektu.
-5. Znovu spusťte workflow **Deploy dashboard to GitHub Pages**, aby se veřejná URL a anon klíč dostaly do sestavení aplikace. Poté ručně spusťte **Weekly innovation candidate collection** a ověřte jeho výsledek.
+5. Znovu spusťte workflow **Deploy dashboard to GitHub Pages**, potom spusťte **Weekly innovation candidate collection** a ověřte jeho výsledek.
 
-Ingestační workflow při chybějícím Supabase URL nebo service-role secretu sběr přeskočí s oznámením; nepovažuje se za aktivní. Service-role klíč patří pouze do GitHub Actions secrets a nikdy do proměnných `VITE_*`, zdrojového kódu ani commitu. Pro místní frontendový vývoj lze nastavit `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY` v necommitovaném `.env.local`.
-
-Přihlášení není potřeba pro veřejné prohlížení. Účet e-mail/heslo je nutný pouze pro ukládání a synchronizaci vlastního stavu „přečteno / nezpracováno“; zařízení načte sdílený stav při přihlášení nebo obnovení stránky.
+Při chybějícím Supabase URL nebo service-role secretu workflow sběr přeskočí s oznámením. Service-role klíč patří pouze do GitHub Actions secrets, nikdy do proměnných `VITE_*`, frontendového kódu ani commitu. Pro místní frontendový vývoj lze nastavit veřejné hodnoty `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY` v necommitovaném `.env.local`.

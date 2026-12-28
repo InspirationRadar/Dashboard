@@ -27,6 +27,9 @@ create table if not exists public.innovations (
   canonical_url text not null unique,
   title text not null,
   summary text not null default '',
+  organization_names text[] not null default '{}',
+  organization_evidence text[] not null default '{}',
+  image_urls text[] not null default '{}',
   published_at timestamptz,
   source_categories text[] not null default '{}',
   category text not null default 'unassigned'
@@ -39,6 +42,11 @@ create table if not exists public.innovations (
     check (verification_status = 'candidate'),
   ingested_at timestamptz not null default now()
 );
+
+alter table public.innovations
+  add column if not exists organization_names text[] not null default '{}',
+  add column if not exists organization_evidence text[] not null default '{}',
+  add column if not exists image_urls text[] not null default '{}';
 
 create index if not exists innovations_published_at_idx
   on public.innovations (published_at desc nulls last);

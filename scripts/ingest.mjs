@@ -1,6 +1,12 @@
 import Parser from "rss-parser";
 import { createClient } from "@supabase/supabase-js";
-import { canonicalizeUrl, classifyFeedItem, summarizeFeedItem } from "./classify.mjs";
+import {
+  canonicalizeUrl,
+  classifyFeedItem,
+  extractImageUrls,
+  extractOrganizationMetadata,
+  summarizeFeedItem,
+} from "./classify.mjs";
 import { monitoringSources } from "../src/data.js";
 
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -16,6 +22,20 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
 const parser = new Parser({
   timeout: 20_000,
   headers: { "User-Agent": "GlobalInnovationRadar/1.0 (RSS monitoring)" },
+  customFields: {
+    item: [
+      ["media:content", "mediaContent", { keepArray: true }],
+      ["media:thumbnail", "mediaThumbnail", { keepArray: true }],
+      ["company", "company", { keepArray: true }],
+      ["organization", "organization", { keepArray: true }],
+      ["organisation", "organisation", { keepArray: true }],
+      ["brand", "brand", { keepArray: true }],
+      ["startup", "startup", { keepArray: true }],
+      ["organizations", "organizations", { keepArray: true }],
+      ["content:encoded", "encodedContent"],
+      ["image", "image", { keepArray: true }],
+    ],
+  },
 });
 const rssSources = monitoringSources.filter(
   (source) => source.mode === "rss" && source.enabled,
@@ -40,6 +60,7 @@ function toRecord(source, item) {
   }
 
   const classification = classifyFeedItem(item);
+  const organizationMetadata = extractOrganizationMetadata(source, item);
   return {
     source_id: source.id,
     source_name: source.name,
@@ -48,6 +69,9 @@ function toRecord(source, item) {
     title: item.title.trim().slice(0, 500),
     summary: summarizeFeedItem(item),
     published_at: parsePublishedAt(item),
+    organization_names: organizationMetadata.organizationNames,
+    organization_evidence: organizationMetadata.organizationEvidence,
+    image_urls: extractImageUrls(item),
     source_categories: (item.categories ?? []).map(String).slice(0, 30),
     category: classification.category,
     category_evidence: classification.categoryEvidence,
@@ -55,6 +79,28 @@ function toRecord(source, item) {
     region_evidence: classification.regionEvidence,
     verification_status: "candidate",
   };
+}
+
+async function saveRecords(records) {
+  const batchSize = 50;
+  for (let offset = 0; offset < records.length; offset += batchSize) {
+    const batch = records.slice(offset, offset + batchSize);
+    const { data: existingRows, error: lookupError } = await supabase
+      .from("innovations")
+      .select("id, canonical_url")
+      .in("canonical_url", batch.map((record) => record.canonical_url));
+    if (lookupError) throw lookupError;
+
+    const existingIds = new Map((existingRows ?? []).map((row) => [row.canonical_url, row.id]));
+    const stableRecords = batch.map((record) => ({
+      ...(existingIds.has(record.canonical_url) ? { id: existingIds.get(record.canonical_url) } : {}),
+      ...record,
+    }));
+    const { error } = await supabase
+      .from("innovations")
+      .upsert(stableRecords, { onConflict: "canonical_url" });
+    if (error) throw error;
+  }
 }
 
 const attemptedAt = new Date().toISOString();
@@ -65,15 +111,13 @@ const failures = [];
 for (const source of rssSources) {
   try {
     const feed = await parser.parseURL(source.url);
-    const records = (feed.items ?? [])
+    const records = [...new Map((feed.items ?? [])
       .map((item) => toRecord(source, item))
-      .filter(Boolean);
+      .filter(Boolean)
+      .map((record) => [record.canonical_url, record])).values()];
 
     if (records.length > 0) {
-      const { error } = await supabase
-        .from("innovations")
-        .upsert(records, { onConflict: "canonical_url", ignoreDuplicates: true });
-      if (error) throw error;
+      await saveRecords(records);
     }
 
     successfulSourceCount += 1;

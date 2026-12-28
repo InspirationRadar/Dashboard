@@ -5,15 +5,15 @@ const CATEGORY_RULES = [
   },
   {
     id: "contests",
-    terms: ["contest", "competition", "pick'em", "pick em", "leaderboard", "prediction game", "fantasy sports", "fantasy contest", "tournament"],
+    terms: ["contest", "contests", "pick'em", "pick em", "leaderboard", "prediction game", "fantasy contest", "prediction contest", "tipster contest", "customer competition", "player competition"],
   },
   {
     id: "community",
-    terms: ["community", "fan engagement", "fan experience", "fan-led", "fan led", "creator", "social betting", "watch party"],
+    terms: ["community", "fan engagement", "fan experience", "fan-led", "fan led", "social betting", "watch party"],
   },
   {
     id: "bonuses",
-    terms: ["bonus", "bonuses", "free bet", "welcome offer", "promotion", "promotions", "reward", "rewards", "odds boost"],
+    terms: ["customer bonus", "player bonus", "bonus offer", "welcome bonus", "deposit bonus", "free bet", "free bets", "welcome offer", "promotional offer", "loyalty reward", "customer reward", "player reward", "odds boost"],
   },
 ];
 
@@ -110,11 +110,18 @@ export function classifyFeedItem(item) {
   const categoryMatches = findEvidence(fields, CATEGORY_RULES);
   const regionMatches = findEvidence(fields, REGION_RULES);
   const category = chooseUnambiguous(categoryMatches);
+  const requestedCategoryMatches = categoryMatches.filter((match) => match.id !== "betting");
+  const selectedCategory = requestedCategoryMatches.length > 0
+    ? chooseUnambiguous(requestedCategoryMatches)
+    : category;
   const region = chooseUnambiguous(regionMatches);
+  const categoryEvidenceMatches = selectedCategory
+    ? categoryMatches.filter((match) => match.id === selectedCategory.id)
+    : requestedCategoryMatches.length > 0 ? requestedCategoryMatches : categoryMatches;
 
   return {
-    category: category?.id ?? "unassigned",
-    categoryEvidence: categoryMatches.flatMap((match) => match.evidence),
+    category: selectedCategory?.id ?? "unassigned",
+    categoryEvidence: categoryEvidenceMatches.flatMap((match) => match.evidence),
     region: region?.id ?? "unassigned",
     regionEvidence: regionMatches.flatMap((match) => match.evidence),
   };
@@ -145,4 +152,97 @@ export function canonicalizeUrl(value) {
 export function summarizeFeedItem(item) {
   return cleanText(item.contentSnippet ?? item.summary ?? item.description ?? item.content)
     .slice(0, 1200);
+}
+
+function fieldValues(value) {
+  if (Array.isArray(value)) return value.flatMap(fieldValues);
+  if (typeof value === "string" || typeof value === "number") return [String(value)];
+  if (value && typeof value === "object" && typeof value._ === "string") return [value._];
+  return [];
+}
+
+export function extractOrganizationMetadata(source, item) {
+  const fields = [
+    ["company", item.company],
+    ["organization", item.organization],
+    ["organisation", item.organisation],
+    ["brand", item.brand],
+    ["startup", item.startup],
+    ["organizations", item.organizations],
+  ];
+  const organizations = [];
+  const evidence = [];
+
+  for (const [field, value] of fields) {
+    for (const rawValue of fieldValues(value)) {
+      const name = cleanText(rawValue);
+      if (!name || name.length > 160) continue;
+      if (organizations.some((organization) => organization.toLowerCase() === name.toLowerCase())) continue;
+      organizations.push(name);
+      evidence.push(`RSS pole ${field}`);
+    }
+  }
+
+  if (organizations.length === 0 && source.id === "betsson-group") {
+    organizations.push(source.name);
+    evidence.push("oficiální feed společnosti");
+  }
+
+  return { organizationNames: organizations, organizationEvidence: evidence };
+}
+
+function normalizeImageUrl(value, baseUrl, contentType = "", allowImplicitImage = false) {
+  if (contentType && !contentType.toLowerCase().startsWith("image/")) return null;
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  try {
+    const url = new URL(value.trim(), baseUrl);
+    if (url.protocol !== "https:") return null;
+    if (!contentType && !allowImplicitImage && !/\.(avif|gif|jpe?g|png|svg|webp)$/i.test(url.pathname)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function mediaUrls(value, baseUrl, allowImplicitImage = false) {
+  if (Array.isArray(value)) return value.flatMap((entry) => mediaUrls(entry, baseUrl, allowImplicitImage));
+  if (typeof value === "string") {
+    const url = normalizeImageUrl(value, baseUrl, "", allowImplicitImage);
+    return url ? [url] : [];
+  }
+  if (!value || typeof value !== "object") return [];
+
+  const attributes = value.$ ?? {};
+  const url = value.url ?? value.href ?? attributes.url ?? attributes.href;
+  const contentType = value.type ?? attributes.type ?? "";
+  const isImageMedium = String(value.medium ?? attributes.medium ?? "").toLowerCase() === "image";
+  const normalized = normalizeImageUrl(url, baseUrl, contentType, allowImplicitImage || isImageMedium);
+  return normalized ? [normalized] : [];
+}
+
+function htmlImageUrls(html, baseUrl) {
+  const urls = [];
+  for (const match of String(html ?? "").matchAll(/<img\b[^>]*>/gi)) {
+    const attribute = match[0].match(/\b(?:src|data-src)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i);
+    const rawUrl = attribute?.[1] ?? attribute?.[2] ?? attribute?.[3];
+    const normalized = normalizeImageUrl(rawUrl, baseUrl);
+    if (normalized) urls.push(normalized);
+  }
+  return urls;
+}
+
+export function extractImageUrls(item) {
+  const baseUrl = canonicalizeUrl(item.link ?? item.guid);
+  if (!baseUrl) return [];
+
+  return [
+    ...mediaUrls(item.enclosure, baseUrl),
+    ...mediaUrls(item.mediaContent, baseUrl),
+    ...mediaUrls(item.mediaThumbnail, baseUrl, true),
+    ...mediaUrls(item.image, baseUrl, true),
+    ...htmlImageUrls(item.content, baseUrl),
+    ...htmlImageUrls(item.encodedContent, baseUrl),
+    ...htmlImageUrls(item.description, baseUrl),
+  ].filter((url, index, urls) => urls.indexOf(url) === index).slice(0, 8);
 }

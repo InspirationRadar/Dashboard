@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: weekly-rss-ingestion
+  cancel-in-progress: false
+
 jobs:
   configuration-check:
     runs-on: ubuntu-latest
