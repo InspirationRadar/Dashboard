@@ -1,11 +1,142 @@
-# Repository state
+# Market Radar
 
-The application and RSS importer have been removed. GitHub Pages is republished as a blank document; repository Actions variables and the service-role secret have been removed. The repository and Pages settings remain.
+Český prototyp market-intelligence aplikace pro produktový tým Tipsportu. Dashboard kombinuje React/TypeScript, Vite, Tailwind, Lucide, Recharts a Supabase. Sběr běží odděleně v GitHub Actions; v prohlížeči nikdy není service-role klíč.
 
-## Supabase
+> **Důležité:** lokální dashboard startuje v bezpečném demonstračním režimu. Ukázkové karty a grafy nejsou zprávy o skutečných produktových změnách. Migrace zakládá katalog společností a kandidátní zdroje, ale všechny zdroje jsou vypnuté a nepovolené, dokud provozovatel neověří jejich dostupnost, podmínky a pravidla `robots.txt`. Systém nevydává nedostupný zdroj za důkaz nečinnosti společnosti.
 
-The repository reset does not change the hosted Supabase project. To remove the project data and schema, run [`supabase/reset.sql`](supabase/reset.sql) once in that project's SQL Editor. It drops only `public.user_innovation_state`, `public.innovations`, `public.innovation_sources`, and `public.monitor_status`, including imported news and per-user read state. It does not remove Supabase Auth users or project settings.
+## 1. Spuštění lokálně
 
-The script uses no `CASCADE`; if an unrelated database object depends on one of these tables, the transaction fails rather than deleting that object. The SQL has not been run, so hosted data is not yet confirmed deleted.
+Požadavky: Node.js 22 LTS, npm 10+.
 
-The repository no longer contains a Pages source document or deploy workflow; the latest published Pages artifact is blank.
+```powershell
+npm ci
+Copy-Item .env.example .env
+npm run dev
+```
+
+Otevřete URL, kterou vypíše Vite (obvykle `http://localhost:5173`). Bez Supabase aplikace poběží v demonstračním režimu. Produkční kontrola a testy:
+
+```powershell
+npm test
+npm run build
+npm run preview
+```
+
+Po změně kódu použijte `npm run dev`; produkční soubory vzniknou v `dist/`.
+
+## 2. Supabase přes webové rozhraní (bez příkazového řádku)
+
+### Bezpečné rozhodnutí předem
+
+Migrace je určena pro nový, prázdný Supabase projekt. Vytváří tabulky a počáteční katalog; nemaže databázi ani její tabulky a nemaže existující záznamy. Přesto ji nespouštějte naslepo nad databází, která už obsahuje aplikaci nebo tabulky se stejnými názvy: `CREATE TABLE IF NOT EXISTS` existující strukturu nepřevede na požadované schéma a následné příkazy pak mohou selhat. Pokud potřebujete ponechat stávající databázi, nejprve vytvořte nový Supabase projekt pro Market Radar, nebo si nechte stávající schéma zkontrolovat a připravte samostatnou kompatibilní migraci. **Nepoužívejte SQL příkazy `DROP DATABASE`, `DROP SCHEMA`, `DROP TABLE` ani starý reset skript.**
+
+### Založení projektu a spuštění SQL migrace
+
+1. Otevřete [supabase.com/dashboard](https://supabase.com/dashboard), přihlaste se a zvolte **New project**. Vyberte organizaci, zadejte název projektu, nastavte silné databázové heslo a region. Uložte heslo do správce hesel; aplikace ho nepotřebuje.
+2. Po vytvoření projektu otevřete **SQL Editor** v levém menu a zvolte **New query**.
+3. V tomto repozitáři otevřete soubor `supabase/migrations/202612280001_initial_schema.sql`, zkopírujte jeho celý obsah a vložte jej do nového dotazu v SQL Editoru.
+4. Ověřte v záhlaví SQL Editoru, že je vybraný právě nový projekt určený pro Market Radar. Spusťte dotaz tlačítkem **Run** (nebo `Ctrl+Enter`) **jednou** a počkejte na úspěšné dokončení. Při chybě nepouštějte dotaz opakovaně naslepo; přečtěte chybovou zprávu a nejprve ověřte stav schématu v **Table Editor**.
+5. V **Table Editor** ověřte, že vznikly mimo jiné tabulky `companies`, `sources`, `innovations`, `innovation_candidates`, `monitoring_runs` a `weekly_reports`. Počáteční katalog společností a zdrojů je přidán migrací; zdroje zůstávají ve výchozím stavu nepovolené a neaktivní.
+6. Nespouštějte znovu celý SQL skript jako způsob opravy. Je určen pro jednorázové založení schématu; další změny patří do nové migrace. Migrace je v tomto návodu spouštěna výhradně přes webový SQL Editor, není potřeba instalovat Supabase CLI.
+
+SQL je v `supabase/migrations/202612280001_initial_schema.sql`. Vytváří katalog firem (sázkové kanceláře, skupiny, startupy, dodavatele, sportovní platformy a příklady mimo obor), oborová média, startupové adresáře, konference, tabulky kandidátů/inovací/reportů a Row Level Security.
+
+### Připojení aplikace a uložení klíčů
+
+1. V Supabase Dashboard otevřete **Project Settings → API** (v některých verzích rozhraní **Project Settings → API Keys**). Zkopírujte **Project URL** a veřejný **anon/publishable key**. Veřejný klíč je určený pro klientskou aplikaci; přístup k datům omezuje RLS.
+2. V lokální kopii projektu vytvořte `.env` z `.env.example` a vyplňte `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY`. Soubor `.env` neposílejte do Gitu.
+3. Ve stejném nastavení Supabase zobrazte serverový klíč **service_role/secret** pouze pro uložení jako tajemství. Nikdy jej nevkládejte do `.env` proměnných začínajících `VITE_`, do frontendového kódu ani do veřejného repozitáře.
+4. V GitHub repozitáři otevřete **Settings → Secrets and variables → Actions**. Přes **New repository secret** přidejte `SUPABASE_URL` a `SUPABASE_SERVICE_ROLE_KEY`. Přes **Variables → New repository variable** přidejte `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY`. Volitelné klíče pro vyhledávání a AI nastavte pouze tehdy, pokud dané služby máte nakonfigurované.
+5. V GitHub repozitáři otevřete **Settings → Pages → Build and deployment** a jako zdroj zvolte **GitHub Actions**. Workflow `Deploy Application` sestaví a publikuje web při pushi do `main` nebo po ručním spuštění.
+
+Po nasazení lze v administraci zdrojů nastavit ověřeným záznamům `permitted=true` a `is_active=true`. Před aktivací konkrétního webu zkontrolujte jeho podmínky, veřejný způsob přístupu a `robots.txt`. Počáteční seznam obsahuje URL poskytnuté či odvozené pro katalog; aplikace netvrdí, že byly všechny ověřeny nebo že podporují RSS. Konfigurace přes SQL Editor nijak nevyžaduje ani neprovádí odstranění existující databáze.
+
+## 4. GitHub Secrets a variables
+
+V **Settings → Secrets and variables → Actions** vytvořte:
+
+**Secrets**
+
+| Název | Použití |
+|---|---|
+| `SUPABASE_URL` | URL Supabase pro serverové workflow |
+| `SUPABASE_SERVICE_ROLE_KEY` | Serverové workflow; nikdy nepatří do Vite proměnných |
+| `SEARCH_API_KEY` | Nepovinný klíč veřejného vyhledávacího API |
+| `AI_API_KEY` | Nepovinný klíč API kompatibilního s OpenAI Chat Completions |
+
+**Variables**
+
+| Název | Použití |
+|---|---|
+| `VITE_SUPABASE_URL` | Veřejné URL Supabase pro dashboard |
+| `VITE_SUPABASE_ANON_KEY` | Veřejný anon/publishable klíč (RLS je povinné) |
+| `SEARCH_API_URL` | Volitelný endpoint vyhledávacího API podporující `q` a `count` a odpověď `webPages.value` nebo `results` |
+| `SEARCH_API_KEY_HEADER` | Volitelná hlavička API klíče, výchozí `Ocp-Apim-Subscription-Key` |
+| `AI_API_URL` | Volitelný endpoint Chat Completions |
+| `AI_MODEL` | Název modelu podporujícího JSON výstup |
+| `MONITOR_USER_AGENT` | Identifikovatelný User-Agent s kontaktním/organizačním odkazem |
+
+Vyhledávání a AI jsou volitelné. Bez nich sběrač pouze hledá veřejně dostupné RSS/Atom kanály a základní klasifikátor nechá položky jako neověřené kandidáty. API klíče nikdy nezapisujte do repozitáře ani do `VITE_*` proměnných.
+
+## 5. GitHub Actions
+
+Workflowy jsou v `.github/workflows/` a všechny podporují ruční spuštění přes `workflow_dispatch`:
+
+- **Daily Source Collection** — každý den; kontroluje povolené zdroje denní frekvence.
+- **Weekly Innovation Candidate Collection** — pondělí; týdenní/měsíční zdroje a nepovinné vyhledávací API.
+- **AI Innovation Analysis** — denně; volitelná AI analýza, bez API zůstává základní klasifikace.
+- **Weekly Report Generation** — pondělí v 7:00 `Europe/Prague`; dva UTC triggery pokrývají letní/zimní čas, běží pouze lokálně odpovídající trigger. Report je idempotentní podle týdenního období.
+- **Source Health Check** — úterý; kontrola dostupnosti aktivních, povolených zdrojů.
+- **Deploy Application** — sestavení a publikace na GitHub Pages při pushi do `main` nebo ručně.
+
+Sběr načítá jen zdroje označené `is_active=true` **a** `permitted=true`, respektuje `robots.txt`, omezuje počet opakování a velikost odpovědi a pro HTML stránky hledá pouze RSS/Atom autodiscovery. Bez nalezeného feedu nescrapuje celý web. CAPTCHA, přihlášení ani geografické blokace neobchází. Vyhledávací API je samostatná volitelná integrace; ověřte jeho licenci a kvóty.
+
+## 6. První monitoring
+
+1. Nejprve ověřte konkrétní URL, její feed/API, podmínky použití a `robots.txt`.
+2. V Supabase nastavte schválené řádky `sources.permitted=true` a `sources.is_active=true` (ostatní ponechte vypnuté).
+3. V GitHubu otevřete **Actions → Daily Source Collection → Run workflow**.
+4. Zkontrolujte výstup běhu, tabulky `monitoring_runs`, `source_checks` a `innovation_candidates`.
+5. Základní klasifikace pouze vytváří neověřené kandidáty. Před publikací do `innovations` je nutné doložit zdroj a ověřit, že text skutečně popisuje novinku.
+
+Sběrač nevytváří potvrzené inovace automaticky. AI analýza je také pouze podklad pro ověření, nikoliv zdroj pravdy. URL/content hash deduplikují stejné kandidáty; propojení několika článků pod jednu inovaci je datovým modelem připravené přes `innovation_sources`, ale automatické sémantické slučování vyžaduje lidské potvrzení.
+
+## 7. Nasazení
+
+### GitHub Pages
+
+1. V **Settings → Pages → Build and deployment** zvolte **GitHub Actions**.
+2. Přidejte Secrets/Variables výše.
+3. Sloučte změnu do `main` nebo spusťte **Deploy Application** ručně.
+4. Workflow sestaví SPA s cestou `/Dashboard/` a nasadí `dist/`. Název cesty upravte v `vite.config.ts`, pokud se změní název repozitáře.
+
+### Vercel nebo Cloudflare Pages
+
+- Framework: **Vite**; build příkaz `npm run build`; output adresář `dist`.
+- Nastavte pouze klientské `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY` pro build.
+- Pro deployment mimo GitHub Pages nepoužívejte `GITHUB_PAGES=true`.
+- Sběr a tvorbu reportů ponechte v GitHub Actions, pokud alternativní host nemá bezpečné plánované serverové úlohy. Serverové secrets nikdy nekopírujte do build proměnných.
+
+## 8. Změna názvu aplikace
+
+Upravte `src/config/brand.ts` (`name`, `shortName`, `logo`, `accent`, `organization`). Titulek stránky v `index.html` můžete upravit současně. Brand v klientských komponentách se čte z centrální konfigurace; změna názvu nevyžaduje úpravu každé obrazovky. Databázový záznam `settings.brand` slouží jako počáteční nastavení.
+
+## 9. Společnosti a zdroje
+
+Nové společnosti přidejte do `public.companies` s typem, oficiálním webem a známými trhy. Nové zdroje přidejte do `public.sources` s `frequency`, typem a způsobem sběru. Před povolením ověřte každou URL samostatně. U nadnárodních značek zakládejte samostatné zdroje pro lokální weby/trhy, pokud jejich dostupnost a podmínky dovolují automatický přístup. Nikdy nezaměňujte HTTP chybu se závěrem, že společnost nic nevydala.
+
+Výchozí skóre 0–100 vychází z vah relevance 30 %, originality 25 %, přínosu pro uživatele 20 %, využitelnosti 15 % a technické realizovatelnosti 10 %. Dopad zodpovědného hraní je samostatná podmínka vhodnosti. Číselné váhy jsou v `settings.score_weights`; workflow aktuálně ukládá AI skóre pouze jako analytický podklad a samo nevytváří publikovanou inovaci.
+
+## Bezpečnost a oprávnění
+
+- Tabulky interních poznámek jsou chráněny RLS a vyžadují claim `app_metadata.role` s hodnotou `analyst` nebo `admin`; claim nastavujte pouze důvěryhodnou serverovou administrací Supabase.
+- `favorites` a `projects` jsou omezené na vlastníka přihlášeného uživatele.
+- Sběr a reporty používají service-role klíč pouze v GitHub Actions.
+- Veřejné demo karty i grafy jsou výslovně označeny jako ilustrační a nesmějí být považovány za produktové zprávy.
+- Feed scraper respektuje `robots.txt`, používá retry s limitem, timeout 15 s, limit 1 MB pro zdrojový obsah a neprochází celý web, pokud nenajde RSS/Atom feed.
+
+## Aktuální rozsah a externí nastavení
+
+Funkční základ zahrnuje responzivní český dashboard, světlo/tmu, základní navigaci, filtrování demonstračních položek, oblíbené položky v aktuálním běhu, detail položky, schéma a počáteční katalog, RSS/Atom sběr, základní klasifikaci, volitelnou vrstvu AI, kontrolu dostupnosti a týdenní report. Vnější systémy se aktivují až po nasazení Supabase, secrets, ověření zdrojů a spuštění workflow.
+
+Přihlášení a správa interních poznámek, editace zdrojů přímo v rozhraní, persistované oblíbené položky, automatické sémantické slučování, PDF/CSV export, automatické ověření všech URL, katalogové logotypy a screenshoty, hotový Vercel/Cloudflare workflow a test proti živému Supabase nejsou v této iteraci dokončené. Aplikace se bez konfigurace externích služeb nesmí vydávat za aktivní monitoring.

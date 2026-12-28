@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { monitoringRunStatus, parseFeed, parseRobotsTxt, relevanceCategory, robotsPathAllowed } from "./shared";
+
+describe("public feed parsing", () => {
+  it("reads RSS entries and resolves relative links without inventing fields", () => {
+    const entries = parseFeed("<rss><channel><item><title>Social pick'em challenge</title><link>/news/one</link><description><![CDATA[Private league for friends]]></description><pubDate>Mon, 01 Dec 2025 10:00:00 GMT</pubDate></item></channel></rss>", "https://example.test/rss.xml");
+    expect(entries).toHaveLength(1);
+    expect(entries[0].url).toBe("https://example.test/news/one");
+    expect(entries[0].content).toBe("Private league for friends");
+    expect(entries[0].publishedAt).toBe("2025-12-01T10:00:00.000Z");
+  });
+
+  it("keeps malformed links out of the result", () => {
+    expect(parseFeed("<rss><item><title>Not linked</title></item></rss>", "https://example.test/feed")).toEqual([]);
+  });
+});
+
+describe("robots.txt policy", () => {
+  it("uses the applicable agent group, specific allow overrides, and crawl delay", () => {
+    const policy = parseRobotsTxt("User-agent: *\nDisallow: /private*\nAllow: /private/open\nCrawl-delay: 2\n\nUser-agent: otherbot\nDisallow: /", "MarketRadar/1.0");
+    expect(policy.crawlDelay).toBe(2000);
+    expect(robotsPathAllowed(policy.rules, "/private/account")).toBe(false);
+    expect(robotsPathAllowed(policy.rules, "/private/open/item")).toBe(true);
+    expect(robotsPathAllowed(policy.rules, "/public")).toBe(true);
+  });
+});
+
+describe("baseline innovation classification", () => {
+  it("classifies common product topics and leaves irrelevant copy unclassified", () => {
+    expect(relevanceCategory("New fantasy sports competition and leaderboard")).toBe("Fantasy sporty");
+    expect(relevanceCategory("Týdenní komunitní výzva pro fanoušky")).toBe("Komunita");
+    expect(relevanceCategory("Quarterly financial results")).toBeNull();
+  });
+});
+
+describe("monitoring run status", () => {
+  it("does not report an empty collection run as completed", () => {
+    expect(monitoringRunStatus(0, 0)).toBe("partial");
+  });
+
+  it("reports completed only when at least one source was checked without errors", () => {
+    expect(monitoringRunStatus(2, 0)).toBe("completed");
+    expect(monitoringRunStatus(2, 1)).toBe("partial");
+  });
+});
