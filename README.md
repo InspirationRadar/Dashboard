@@ -26,7 +26,7 @@ Aplikace načítá nejvýše 500 nejnovějších RSS záznamů na návštěvu. B
 
 ## Adresář
 
-Adresář sdružuje firmy, startupy, platformy a dodavatele; opakované názvy jako Smartico, LOW6, Duolingo a Strava mají jeden záznam s více skupinami a zachovanými čísly oddílů. Každý záznam obsahuje typ, skupinu, region a dostupné zájmové štítky. Region se uvádí jen tam, kde jej dodaný seznam výslovně určil, jinak je „Region neurčen“.
+Adresář sdružuje firmy, startupy, platformy, dodavatele a zdroje. Opakované názvy jako Smartico, LOW6, Duolingo, Strava, Reddit a YouTube mají jeden záznam s více rolemi, skupinami a zachovanými čísly oddílů. Každý záznam obsahuje typ subjektu/zdroje, segment, region a dostupné zájmové štítky. Region se uvádí jen tam, kde jej dodaný seznam výslovně určil, jinak je „Region neurčen“.
 
 Oddíly 7–10 jsou evidované jako média, startupové databáze, konference/akcelerátory a UX/produktové zdroje, nikoli jako firmy. Neověřené adresy se nedoplňují odhadem. Zařazení do adresáře samo o sobě neznamená automatický monitoring ani potvrzení produktových funkcí; novinky se přiřadí jen při explicitní identifikaci v již schváleném RSS. Přehled se nezaměřuje na mechaniky podporující nadměrné hraní nebo utrácení.
 

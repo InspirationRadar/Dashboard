@@ -10,8 +10,8 @@ import {
 import {
   directoryGroupLabels,
   directoryGroupOptions,
+  directoryEntries,
   directoryTypeLabels,
-  discoverySources,
   trackedEntities,
 } from "./directory.js";
 import { supabase, supabaseConfiguration } from "./supabaseClient.js";
@@ -375,20 +375,23 @@ function DirectoryCard({ entry, onOpenOrganization }) {
   const monitoringSource = entry.monitoringSourceId
     ? monitoringSources.find((source) => source.id === entry.monitoringSourceId)
     : null;
-  const isOrganization = entry.recordType === "organization";
+  const isOrganization = entry.recordTypes.includes("organization");
+  const isSource = entry.recordTypes.includes("source");
   const trackingLabel = monitoringSource
     ? monitoringSource.enabled
       ? "RSS · automatický import"
       : "Ručně · bez automatického importu"
     : isOrganization
-      ? "Watchlist · bez přímého RSS"
+      ? isSource ? "Adresář · import nezapnut" : "Watchlist · bez přímého RSS"
       : "Katalog · import nezapnut";
   const description = monitoringSource
     ? monitoringSource.enabled
       ? "Odkaz a stav odpovídají existujícímu schválenému zdroji."
       : "Zdroj je v ručním watchlistu a automaticky se nestahuje."
     : isOrganization
-      ? "Novinky se přiřadí pouze při výslovné identifikaci v některém ze schválených RSS zdrojů."
+      ? isSource
+        ? "Jeden záznam zachovává roli subjektu i discovery zdroje; automatický sběr není zapnutý."
+        : "Novinky se přiřadí pouze při výslovné identifikaci v některém ze schválených RSS zdrojů."
       : "Záznam je discovery zdroj z dodaného seznamu; automatický sběr není zapnutý.";
   const title = isOrganization ? (
     <button type="button" onClick={() => onOpenOrganization(entry.name)}>{entry.name}</button>
@@ -403,7 +406,11 @@ function DirectoryCard({ entry, onOpenOrganization }) {
   return (
     <article className="directory-card">
       <div className="directory-card-top">
-        <span className={`directory-record-type ${entry.recordType}`}>{isOrganization ? "SUBJEKT" : "ZDROJ"}</span>
+        {entry.recordTypes.map((recordType) => (
+          <span className={`directory-record-type ${recordType}`} key={recordType}>
+            {recordType === "organization" ? "SUBJEKT" : "ZDROJ"}
+          </span>
+        ))}
         <span className={`directory-monitoring ${monitoringSource?.enabled ? "automatic" : ""}`}>{trackingLabel}</span>
       </div>
       <h2>{title}</h2>
@@ -436,10 +443,10 @@ function DirectoryPage({ onOpenOrganization }) {
   const [selectedType, setSelectedType] = useState("all");
   const [selectedGroup, setSelectedGroup] = useState("all");
   const [selectedRegion, setSelectedRegion] = useState("all");
-  const entries = [...trackedEntities, ...discoverySources];
+  const entries = directoryEntries;
   const normalizedQuery = query.trim().toLocaleLowerCase("cs-CZ");
   const visibleEntries = entries
-    .filter((entry) => selectedType === "all" || entry.recordType === selectedType)
+    .filter((entry) => selectedType === "all" || entry.recordTypes.includes(selectedType))
     .filter((entry) => selectedGroup === "all" || entry.segments.includes(selectedGroup))
     .filter((entry) => selectedRegion === "all" || entry.regions.includes(selectedRegion))
     .filter((entry) => {
@@ -453,7 +460,9 @@ function DirectoryPage({ onOpenOrganization }) {
       return searchText.includes(normalizedQuery);
     })
     .sort((left, right) => {
-      if (left.recordType !== right.recordType) return left.recordType === "organization" ? -1 : 1;
+      const leftIsOrganization = left.recordTypes.includes("organization");
+      const rightIsOrganization = right.recordTypes.includes("organization");
+      if (leftIsOrganization !== rightIsOrganization) return leftIsOrganization ? -1 : 1;
       const sectionDifference = Math.min(...left.sections) - Math.min(...right.sections);
       return sectionDifference || left.name.localeCompare(right.name, "cs");
     });
@@ -513,7 +522,7 @@ function DirectoryPage({ onOpenOrganization }) {
       {visibleEntries.length ? (
         <div className="directory-grid">
           {visibleEntries.map((entry) => (
-            <DirectoryCard key={`${entry.recordType}-${entry.id}`} entry={entry} onOpenOrganization={onOpenOrganization} />
+            <DirectoryCard key={entry.id} entry={entry} onOpenOrganization={onOpenOrganization} />
           ))}
         </div>
       ) : (

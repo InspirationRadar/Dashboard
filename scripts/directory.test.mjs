@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { discoverySources, trackedEntities } from "../src/directory.js";
+import { directoryEntries, discoverySources, trackedEntities } from "../src/directory.js";
 
 function findByName(records, name) {
   return records.find((record) => record.name === name);
@@ -47,12 +47,16 @@ test("only previously approved discovery feeds are linked as automated sources",
   assert.deepEqual(bettingStartups.sections, [1, 7]);
   assert.ok(bettingStartups.segments.includes("tracked_focus"));
 
-  const sections = new Set([...trackedEntities, ...discoverySources].flatMap((record) => record.sections));
+  const sections = new Set(directoryEntries.flatMap((record) => record.sections));
   assert.deepEqual([...sections].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+  const reddit = findByName(directoryEntries, "Reddit");
+  assert.deepEqual(reddit.recordTypes, ["organization", "source"]);
+  assert.deepEqual(reddit.sections, [6, 10]);
 });
 
 test("directory records keep typed, segmented, regional, and interest metadata", () => {
-  const records = [...trackedEntities, ...discoverySources];
+  const records = directoryEntries;
   const knownRegions = new Set([
     "europe", "north_america", "latin_america", "asia_pacific", "africa", "global", "unassigned",
   ]);
@@ -61,7 +65,8 @@ test("directory records keep typed, segmented, regional, and interest metadata",
   assert.equal(new Set(names).size, names.length);
   assert.equal(new Set(records.map((record) => record.id)).size, records.length);
   for (const record of records) {
-    assert.ok(["organization", "source"].includes(record.recordType));
+    assert.ok(record.recordTypes.length > 0);
+    assert.ok(record.recordTypes.every((type) => ["organization", "source"].includes(type)));
     assert.ok(record.segments.length > 0);
     assert.ok(record.sections.length > 0);
     assert.ok(record.regions.length > 0);

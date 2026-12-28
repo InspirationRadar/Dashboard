@@ -37,7 +37,7 @@ function createOrganization(groupId, section, entry) {
   return {
     id: `org-${createId(name)}`,
     name,
-    recordType: "organization",
+    recordTypes: ["organization"],
     segments: [groupId],
     sections: [section],
     regions,
@@ -156,6 +156,7 @@ function mergeRecords(records) {
     }
 
     existing.segments = [...new Set([...existing.segments, ...record.segments])];
+    existing.recordTypes = [...new Set([...existing.recordTypes, ...record.recordTypes])];
     existing.sections = [...new Set([...existing.sections, ...record.sections])].sort((a, b) => a - b);
     existing.regions = [...new Set([...existing.regions, ...record.regions])]
       .filter((region, _index, all) => region !== "unassigned" || all.length === 1);
@@ -178,7 +179,7 @@ function mergeRecords(records) {
   return mergedRecords;
 }
 
-export const trackedEntities = mergeRecords(
+const organizationRecords = mergeRecords(
   organizationGroups.flatMap(({ id, section, entries }) =>
     entries.map((entry) => createOrganization(id, section, entry))),
 );
@@ -188,7 +189,7 @@ function createSource(groupId, section, name, extra = {}) {
   return {
     id: `source-${createId(name)}`,
     name,
-    recordType: "source",
+    recordTypes: ["source"],
     segments: [...new Set([groupId, ...(extra.segments ?? [])])],
     sections,
     regions: unknownRegion,
@@ -243,10 +244,16 @@ const sourceMetadata = {
   "igaming business": { monitoringSourceId: "igaming-business" },
 };
 
-export const discoverySources = mergeRecords(
+const sourceRecords = mergeRecords(
   sourceGroups.flatMap(({ id, section, entries }) =>
     entries.map((name) => createSource(id, section, name, sourceMetadata[normalizedName(name)]))),
 );
+
+export const directoryEntries = mergeRecords([...organizationRecords, ...sourceRecords]);
+export const trackedEntities = directoryEntries
+  .filter((record) => record.recordTypes.includes("organization"));
+export const discoverySources = directoryEntries
+  .filter((record) => record.recordTypes.includes("source"));
 
 export const directoryTypeLabels = {
   all: "Všechny typy",
