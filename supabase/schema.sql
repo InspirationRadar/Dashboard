@@ -9,7 +9,7 @@ create table if not exists public.innovation_sources (
 
 insert into public.innovation_sources (id, name, url, mode, enabled)
 values
-  ('betsson-group', 'Betsson Group', 'https://betssongroup.com/feed/', 'rss', true),
+  ('betsson-group', 'Betsson Group', 'https://betssongroup.com/feed/', 'manual', false),
   ('igaming-business', 'iGaming Business', 'https://igamingbusiness.com/feed/', 'rss', true),
   ('sbc-news', 'SBC News', 'https://sbcnews.co.uk/feed/', 'rss', true),
   ('genius-sports', 'Genius Sports', 'https://www.geniussports.com/newsroom/', 'manual', false),
@@ -17,7 +17,8 @@ values
 on conflict (id) do update
 set name = excluded.name,
     url = excluded.url,
-    mode = excluded.mode;
+    mode = excluded.mode,
+    enabled = excluded.enabled;
 
 create table if not exists public.innovations (
   id uuid primary key default gen_random_uuid(),
