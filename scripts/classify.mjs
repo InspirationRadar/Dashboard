@@ -44,6 +44,97 @@ const REGION_RULES = [
   },
 ];
 
+const RELEVANCE_MECHANICS = [
+  {
+    label: "komunita a sociální funkce",
+    terms: ["community", "communities", "fan engagement", "fan experience", "fan-led", "fan led", "watch party", "social betting", "social prediction", "social predictions", "social feature", "social features", "friends", "friend profiles", "group challenge", "group challenges"],
+  },
+  {
+    label: "soutěže a predikce",
+    terms: ["contest", "contests", "competition", "competitions", "challenge", "challenges", "pick'em", "pick em", "prediction game", "prediction games", "prediction contest", "prediction contests", "fantasy", "leaderboard", "tournament", "bracket", "survivor"],
+  },
+  {
+    label: "bonusy a odměny",
+    terms: ["customer bonus", "player bonus", "bonus offer", "welcome bonus", "deposit bonus", "free bet", "free bets", "welcome offer", "loyalty reward", "loyalty rewards", "loyalty points", "reward points", "customer reward", "customer rewards", "player reward", "player rewards", "odds boost", "rewards program", "rewards programme"],
+  },
+  {
+    label: "gamifikace",
+    terms: ["gamification", "gamified", "mission", "missions", "quest", "quests", "badge", "badges", "streak", "streaks", "levels", "points-based"],
+  },
+  {
+    label: "zákaznická zkušenost",
+    terms: ["customer experience", "user experience", "personalization", "personalisation", "personalized recommendations", "personalised recommendations", "onboarding", "in-app experience"],
+  },
+];
+
+const PRODUCT_ACTION_TERMS = [
+  "launch",
+  "launches",
+  "launched",
+  "launching",
+  "launch of",
+  "introduces",
+  "introduced",
+  "introducing",
+  "rolls out",
+  "rolled out",
+  "releases",
+  "released",
+  "unveils",
+  "unveiled",
+  "debuted",
+  "adds",
+  "added",
+  "new feature",
+  "feature launch",
+  "integrates",
+  "integrated",
+  "integration",
+];
+
+const AMBIGUOUS_PRODUCT_TERMS = [
+  "product",
+  "products",
+  "platform",
+  "platforms",
+  "feature",
+  "features",
+  "mobile app",
+  "mobile apps",
+  "app update",
+  "customer experience",
+  "user experience",
+  "innovation",
+  "digital experience",
+];
+
+const CORPORATE_EVENT_TERMS = [
+  "acquisition",
+  "acquires",
+  "acquired",
+  "merger",
+  "merges",
+  "merged",
+  "funding round",
+  "raises funding",
+  "investment",
+  "invests",
+  "quarterly results",
+  "annual results",
+  "revenue",
+  "earnings",
+  "appoints",
+  "appointed",
+  "named chief executive",
+  "regulatory approval",
+  "regulation",
+  "regulatory",
+  "legislation",
+  "license",
+  "licence",
+  "compliance",
+];
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -66,6 +157,91 @@ function cleanText(value) {
     .replace(/[’‘]/g, "'")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function findPhrases(text, terms) {
+  const found = [];
+  for (const term of terms) {
+    const pattern = new RegExp(
+      `(^|[^\\p{L}\\p{N}])(${escapeRegExp(term)})(?=$|[^\\p{L}\\p{N}])`,
+      "giu",
+    );
+    for (const match of text.matchAll(pattern)) {
+      const phrase = match[2];
+      if (!found.some((value) => value.toLocaleLowerCase() === phrase.toLocaleLowerCase())) {
+        found.push(phrase);
+      }
+    }
+  }
+  return found;
+}
+
+export function classifyProductRelevance(item) {
+  const text = [
+    cleanText(item.title),
+    cleanText(item.summary ?? item.contentSnippet ?? item.description),
+  ].filter(Boolean).join(" ");
+
+  if (!text) {
+    return {
+      relevance_status: "unassigned",
+      relevance_score: null,
+      relevance_reason: "RSS neposkytl dost textu pro posouzení produktové relevance.",
+      relevance_evidence: [],
+    };
+  }
+
+  const mechanics = RELEVANCE_MECHANICS
+    .map((group) => ({ label: group.label, matches: findPhrases(text, group.terms) }))
+    .filter((group) => group.matches.length > 0);
+  const actions = findPhrases(text, PRODUCT_ACTION_TERMS);
+  const ambiguousSignals = findPhrases(text, AMBIGUOUS_PRODUCT_TERMS);
+  const corporateEvents = findPhrases(text, CORPORATE_EVENT_TERMS);
+  const mechanicEvidence = mechanics.flatMap((group) => group.matches);
+  const evidence = [...actions, ...mechanicEvidence];
+
+  if (mechanics.length > 0 && actions.length > 0) {
+    return {
+      relevance_status: "high",
+      relevance_score: 90,
+      relevance_reason: `Text popisuje produktovou změnu („${actions.join("“, „")}“) a mechaniku relevantní pro rozvoj produktu („${mechanics.map((group) => group.label).join("“, „")}“).`,
+      relevance_evidence: evidence,
+    };
+  }
+
+  if (mechanics.length > 0 && corporateEvents.length === 0) {
+    return {
+      relevance_status: "medium",
+      relevance_score: 65,
+      relevance_reason: `Text zmiňuje produktovou mechaniku („${mechanics.map((group) => group.label).join("“, „")}“), ale neobsahuje jednoznačný signál jejího uvedení nebo změny.`,
+      relevance_evidence: mechanicEvidence,
+    };
+  }
+
+  if (actions.length > 0 && mechanics.length === 0 && ambiguousSignals.length > 0) {
+    return {
+      relevance_status: "unassigned",
+      relevance_score: null,
+      relevance_reason: `Text popisuje změnu („${actions.join("“, „")}“) u obecného produktu („${ambiguousSignals.join("“, „")}“), ale neuvádí dost konkrétní mechaniku z našeho zaměření.`,
+      relevance_evidence: [...actions, ...ambiguousSignals],
+    };
+  }
+
+  if (mechanics.length > 0 && corporateEvents.length > 0 && actions.length === 0) {
+    return {
+      relevance_status: "rejected",
+      relevance_score: 0,
+      relevance_reason: `Text uvádí korporátní nebo regulatorní událost („${corporateEvents.join("“, „")}“), nikoli doloženou produktovou změnu.`,
+      relevance_evidence: corporateEvents,
+    };
+  }
+
+  return {
+    relevance_status: "rejected",
+    relevance_score: 0,
+    relevance_reason: "V titulku ani RSS shrnutí nebyla nalezena konkrétní produktová mechanika z našeho zaměření.",
+    relevance_evidence: corporateEvents,
+  };
 }
 
 function getFields(item) {

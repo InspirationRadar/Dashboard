@@ -14,6 +14,7 @@ import {
   directoryTypeLabels,
   trackedEntities,
 } from "./directory.js";
+import { classifyProductRelevance } from "../scripts/classify.mjs";
 import { supabase, supabaseConfiguration } from "./supabaseClient.js";
 
 const UNKNOWN_ORGANIZATION = "__unknown__";
@@ -54,6 +55,17 @@ function categoryTone(category) {
   return "other";
 }
 
+function relevanceLabel(item) {
+  if (item.relevance_status === "high") return `Vysoká relevance · ${item.relevance_score}/100`;
+  if (item.relevance_status === "medium") return `Střední relevance · ${item.relevance_score}/100`;
+  if (item.relevance_status === "unassigned") return "Vyžaduje ruční posouzení";
+  return "Mimo výběr";
+}
+
+function isRelevant(item) {
+  return item.relevance_status === "high" || item.relevance_status === "medium";
+}
+
 function organizationNames(item) {
   const names = Array.isArray(item.organization_names)
     ? item.organization_names.filter((name) => typeof name === "string" && name.trim())
@@ -79,12 +91,10 @@ function imageUrls(item) {
   });
 }
 
-function categoryMatches(item, selectedCategory, organizationSelected) {
-  if (selectedCategory === "all") {
-    return organizationSelected || targetCategoryIds.includes(item.category);
-  }
-  if (selectedCategory === "other") return !targetCategoryIds.includes(item.category);
-  return item.category === selectedCategory;
+function categoryMatches(item, selectedCategory) {
+  if (selectedCategory === "all") return isRelevant(item);
+  if (selectedCategory === "other") return !isRelevant(item) || !targetCategoryIds.includes(item.category);
+  return isRelevant(item) && item.category === selectedCategory;
 }
 
 function displayOrganizationEvidence(item, name) {
@@ -124,12 +134,14 @@ function NewsCard({
       <div className="news-card-body">
         <div className="news-card-tags">
           <span className={`category-badge ${categoryTone(item.category)}`}>{categoryName(item.category)}</span>
+          <span className={`relevance-badge ${item.relevance_status}`}>{relevanceLabel(item)}</span>
           <span className="unverified-badge">Neověřená zpráva</span>
         </div>
 
         <button className="news-title-button" type="button" onClick={onOpen}>
           <h2>{item.title}</h2>
         </button>
+        <p className="relevance-reason">{item.relevance_reason}</p>
         <p className="news-summary">{item.summary || "Zdroj RSS neposkytl shrnutí."}</p>
 
         <div className="news-organizations">
@@ -326,6 +338,20 @@ function ArticleDetail({ item, onBack, onOpenOrganization }) {
           <strong>{formatDate(item.published_at, true)}</strong>
         </div>
       </div>
+
+      <section className={`article-relevance ${item.relevance_status}`}>
+        <div className="article-section-heading">
+          <h2>Relevance pro produktový rozvoj</h2>
+          <span className={`relevance-badge ${item.relevance_status}`}>{relevanceLabel(item)}</span>
+        </div>
+        <p>{item.relevance_reason}</p>
+        {item.relevance_evidence?.length > 0 && (
+          <p className="relevance-evidence">Důkazy v titulku nebo RSS shrnutí: {item.relevance_evidence.join(", ")}.</p>
+        )}
+        {item.relevance_status === "unassigned" && (
+          <p className="relevance-evidence">Tato položka je skrytá z hlavního přehledu a čeká na ruční posouzení.</p>
+        )}
+      </section>
 
       <section className="article-summary">
         <h2>Shrnutí ze zdroje</h2>
@@ -578,7 +604,10 @@ function App() {
         if (itemsResult.error) throw itemsResult.error;
         if (statusResult.error) throw statusResult.error;
         if (!active) return;
-        setItems(itemsResult.data ?? []);
+        setItems((itemsResult.data ?? []).map((item) => ({
+          ...item,
+          ...classifyProductRelevance(item),
+        })));
         setMonitorStatus(statusResult.data);
         setDataState("ready");
       } catch (error) {
@@ -671,13 +700,15 @@ function App() {
       : items;
 
     return baseItems.filter((item) => {
-      if (!categoryMatches(item, selectedCategory, Boolean(selectedOrganization))) return false;
+      if (!categoryMatches(item, selectedCategory)) return false;
       if (selectedRegion !== "all" && item.region !== selectedRegion) return false;
       if (unreadOnly && readIds.has(item.id)) return false;
       if (!query) return true;
       const searchText = [
         item.title,
         item.summary,
+        item.relevance_reason,
+        ...(item.relevance_evidence ?? []),
         item.source_name,
         ...(item.organization_names ?? []),
         categoryName(item.category),
@@ -775,11 +806,11 @@ function App() {
   })();
 
   const counts = {
-    all: items.filter((item) => targetCategoryIds.includes(item.category)).length,
-    community: items.filter((item) => item.category === "community").length,
-    contests: items.filter((item) => item.category === "contests").length,
-    bonuses: items.filter((item) => item.category === "bonuses").length,
-    other: items.filter((item) => !targetCategoryIds.includes(item.category)).length,
+    all: items.filter(isRelevant).length,
+    community: items.filter((item) => isRelevant(item) && item.category === "community").length,
+    contests: items.filter((item) => isRelevant(item) && item.category === "contests").length,
+    bonuses: items.filter((item) => isRelevant(item) && item.category === "bonuses").length,
+    other: items.filter((item) => !isRelevant(item) || !targetCategoryIds.includes(item.category)).length,
   };
   const showOther = selectedCategory === "other";
 
@@ -851,12 +882,12 @@ function App() {
             <section className="page-intro">
               <div>
                 <span className="eyebrow">SLEDOVANÉ ZDROJE · OMEZENÝ VÝBĚR</span>
-                <h1>Novinky napříč firmami a startupy</h1>
-                <p>Články o komunitě, soutěžích a bonusech pro klienty. Organizace se zobrazí jen tehdy, když ji zdroj výslovně identifikuje.</p>
+                <h1>Podněty pro rozvoj produktů</h1>
+                <p>Zobrazujeme jen zprávy s doloženým signálem relevantní produktové mechaniky. Hodnocení vychází pouze z titulku a shrnutí RSS; neznamená ověření inovace.</p>
               </div>
               <div className="intro-count">
                 <strong>{counts.all}</strong>
-                <span>novinek ve třech sledovaných oblastech</span>
+                <span>relevantních podnětů z načteného archivu</span>
               </div>
             </section>
 
@@ -905,7 +936,7 @@ function App() {
 
             {showOther && (
               <p className="other-category-note">
-                Tyto položky nebyly zařazeny do komunit, soutěží ani bonusů. Zprávy o sázkových produktech jsou označené mimo výběr; nezařazené položky nemají dost podkladů pro bezpečné určení kategorie.
+                Archiv obsahuje vyřazené zprávy bez doložené produktové mechaniky, položky s nedostatkem podkladů k ručnímu posouzení a relevantní podněty, které nešlo jednoznačně zařadit do komunity, soutěží nebo bonusů.
               </p>
             )}
             {readError && <p className="inline-error" role="alert">{readError}</p>}

@@ -105,6 +105,12 @@ a { color: inherit; text-decoration: none; }
 .category-badge.contests { background: #fff4e7; color: #a66a1c; }
 .category-badge.bonuses { background: #eaf7f0; color: #33825f; }
 .category-badge.other { background: #f0f2f5; color: #6d7788; }
+.relevance-badge { display: inline-flex; width: fit-content; align-items: center; padding: 4px 7px; border-radius: 5px; background: #f0f2f5; color: #6d7788; font-size: 9px; font-weight: 650; line-height: 1.3; }
+.relevance-badge.high { background: #e8f6ee; color: #27744f; }
+.relevance-badge.medium { background: #fff4e7; color: #98601b; }
+.relevance-badge.unassigned { background: #fff7e8; color: #8d6a25; }
+.relevance-badge.rejected { background: #f0f2f5; color: #6d7788; }
+.relevance-reason { margin: 0 0 8px; color: #5e6a7e; font-size: 10px; line-height: 1.5; }
 .unverified-badge { background: #fff8eb; color: #97712d; font-size: 8px; font-weight: 550; }
 .news-title-button { display: block; margin: 12px 0 7px; padding: 0; border: 0; background: transparent; text-align: left; }
 .news-title-button h2 { margin: 0; color: #2d374c; font-size: 15px; line-height: 1.4; }
@@ -182,6 +188,14 @@ a { color: inherit; text-decoration: none; }
 .article-facts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 13px; margin-bottom: 15px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
 .article-facts strong { color: #49556a; font-size: 10px; font-weight: 600; }
 .article-summary, .article-media { margin-bottom: 15px; padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.article-relevance { margin-bottom: 15px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.article-relevance.high { border-color: #d7ecdf; background: #fbfefc; }
+.article-relevance.medium { border-color: #f0e2cc; background: #fffdfa; }
+.article-relevance.unassigned { border-color: #eee2c9; background: #fffefa; }
+.article-relevance .article-section-heading { align-items: center; gap: 12px; }
+.article-relevance .article-section-heading h2 { margin: 0; color: #333e52; font-size: 14px; }
+.article-relevance > p { margin: 8px 0 0; color: #657185; font-size: 11px; line-height: 1.6; }
+.article-relevance .relevance-evidence { color: #8993a3; font-size: 9px; }
 .article-summary h2, .article-section-heading h2 { margin: 0 0 8px; color: #333e52; font-size: 14px; }
 .article-summary > p { color: #657185; font-size: 12px; line-height: 1.75; white-space: pre-line; }
 .article-summary .article-limit-note { margin-bottom: 0; color: #919aaa; font-size: 9px; }

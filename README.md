@@ -2,7 +2,7 @@
 
 Český news-first přehled veřejných zpráv o komunitě, soutěžích a bonusech pro klienty. Hlavní stránka slučuje novinky z automaticky sledovaných RSS kanálů; detail firmy/startupu ukazuje pouze položky, které RSS výslovně přiřadí této organizaci. Detail článku obsahuje dostupné shrnutí, zdroj, datum, kategorii, region a obrázky uvedené v RSS. Samostatný adresář rozděluje subjekty z oddílů 1–6 dodaného seznamu a discovery zdroje z oddílů 7–10.
 
-Záznamy jsou neověřené podněty ze zdrojů, nikoli potvrzené inovace nebo úplný přehled trhu. Aplikace nepoužívá smyšlené firemní profily ani obrázky. Pokud RSS identitu subjektu neposkytne, zobrazí „Identita neuvedena“; články mimo tři sledované oblasti nebo bez jednoznačné kategorie jsou oddělené v záložce „Mimo výběr / nezařazeno“.
+Záznamy jsou neověřené podněty ze zdrojů, nikoli potvrzené inovace nebo úplný přehled trhu. Hlavní přehled ukazuje pouze položky s vysokou nebo střední produktovou relevancí; výchozí filtrování vychází z doložených výrazů v titulku a shrnutí RSS. Ostatní položky jsou v záložce „Ostatní / nevybrané“, kde se oddělují vyřazené zprávy a záznamy čekající na ruční posouzení. Aplikace nepoužívá smyšlené firemní profily ani obrázky. Pokud RSS identitu subjektu neposkytne, zobrazí „Identita neuvedena“.
 
 ## Veřejná aplikace a vývoj
 
@@ -39,7 +39,7 @@ Týdenní workflow `.github/workflows/ingest-sources.yml` je naplánované na po
 
 Betsson Group (<https://betssongroup.com/feed/>), Genius Sports (<https://www.geniussports.com/newsroom/>) a Entain (<https://www.entaingroup.com/news-insights/latest-news/>) zůstávají ruční watchlist; automaticky se nestahují. Ostatní zdroje z dodaného seznamu se automaticky nestahují, dokud není ověřen jejich přesný feed a samostatně schváleno připojení. Tento omezený soubor zdrojů nepředstavuje úplné globální ani startupové pokrytí.
 
-Název firmy nebo startupu se převezme jen z explicitních RSS polí pro organizaci, značku či startup. U oficiálního feedu Betsson Group se jako kontext zdroje používá Betsson Group; u mediálních zdrojů, které subjekt neuvedou ve strukturovaných RSS metadatech, se identita neodhaduje z autora ani pouhé zmínky v titulku. Kategorizace je konzervativní: položky patří do komunity, soutěží či bonusů jen při shodě s konkrétními výrazy; sázkové produkty jsou označené mimo výběr a nejednoznačné zprávy jsou nezařazené.
+Název firmy nebo startupu se převezme jen z explicitních RSS polí pro organizaci, značku či startup. U oficiálního feedu Betsson Group se jako kontext zdroje používá Betsson Group; u mediálních zdrojů, které subjekt neuvedou ve strukturovaných RSS metadatech, se identita neodhaduje z autora ani pouhé zmínky v titulku. Kategorizace a skóre relevance jsou deterministické heuristiky nad titulkem a shrnutím RSS, nikoli potvrzení skutečné inovace. Vysoká relevance vyžaduje současně produktovou akci a konkrétní mechaniku; střední relevance vychází z konkrétní mechaniky bez jasného signálu změny. Obecné produktové zprávy jsou nezařazené k ručnímu posouzení; korporátní a regulatorní zprávy bez produktové změny jsou vyřazené. Detail novinky ukazuje skóre, vysvětlení a nalezené výrazy. Výsledky mohou vyžadovat ruční kontrolu.
 
 Galerie zobrazuje pouze zabezpečené obrázkové adresy získané z RSS příloh, media tagů nebo vložených obrázků v obsahu feedu. Aplikace nenačítá stránky článků kvůli extrakci médií a nevytváří screenshoty. Pokud feed obrázek neposkytne, detail to výslovně uvede; RSS může být stručné, nemusí obsahovat plný text, obrázky ani identitu organizace.
 
@@ -47,7 +47,7 @@ Galerie zobrazuje pouze zabezpečené obrázkové adresy získané z RSS přílo
 
 Veřejné prohlížení je oddělené od konfigurace Supabase. Týdenní import a ukládání přečtených položek se aktivují až po dokončení těchto kroků:
 
-1. Vytvořte Supabase projekt a spusťte v jeho SQL editoru celý soubor [`supabase/schema.sql`](supabase/schema.sql). Soubor bezpečně doplní sloupce pro organizace a obrázky i v již vytvořené tabulce.
+1. Vytvořte Supabase projekt a spusťte v jeho SQL editoru celý soubor [`supabase/schema.sql`](supabase/schema.sql), případně při aktualizaci existujícího projektu použijte idempotentní migraci [`supabase/migrations/20261228_add_product_relevance.sql`](supabase/migrations/20261228_add_product_relevance.sql). Migrace doplní relevance sloupce a index bez mazání novinek nebo uživatelských stavů přečtení.
 2. V Supabase Auth zapněte registraci a přihlášení e-mailem a heslem. Pro produkční doručování potvrzovacích e-mailů nakonfigurujte vlastní SMTP službu.
 3. V Auth URL konfiguraci přidejte do povolených přesměrování `https://inspirationradar.github.io/Dashboard/` a pro místní vývoj `http://localhost:5173/`.
 4. V nastavení GitHub repozitáře **Settings → Secrets and variables → Actions** vytvořte:

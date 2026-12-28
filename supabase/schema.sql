@@ -39,6 +39,12 @@ create table if not exists public.innovations (
   region text not null default 'unassigned'
     check (region in ('europe', 'north_america', 'latin_america', 'asia_pacific', 'africa', 'global', 'unassigned')),
   region_evidence text[] not null default '{}',
+  relevance_status text not null default 'unassigned'
+    check (relevance_status in ('high', 'medium', 'unassigned', 'rejected')),
+  relevance_score smallint
+    check (relevance_score between 0 and 100 or relevance_score is null),
+  relevance_reason text not null default 'Relevance dosud nebyla vyhodnocena.',
+  relevance_evidence text[] not null default '{}',
   verification_status text not null default 'candidate'
     check (verification_status = 'candidate'),
   ingested_at timestamptz not null default now()
@@ -47,12 +53,26 @@ create table if not exists public.innovations (
 alter table public.innovations
   add column if not exists organization_names text[] not null default '{}',
   add column if not exists organization_evidence text[] not null default '{}',
-  add column if not exists image_urls text[] not null default '{}';
+  add column if not exists image_urls text[] not null default '{}',
+  add column if not exists relevance_status text not null default 'unassigned',
+  add column if not exists relevance_score smallint,
+  add column if not exists relevance_reason text not null default 'Relevance dosud nebyla vyhodnocena.',
+  add column if not exists relevance_evidence text[] not null default '{}';
+
+alter table public.innovations
+  drop constraint if exists innovations_relevance_status_check,
+  add constraint innovations_relevance_status_check
+    check (relevance_status in ('high', 'medium', 'unassigned', 'rejected')),
+  drop constraint if exists innovations_relevance_score_check,
+  add constraint innovations_relevance_score_check
+    check (relevance_score between 0 and 100 or relevance_score is null);
 
 create index if not exists innovations_published_at_idx
   on public.innovations (published_at desc nulls last);
 create index if not exists innovations_category_region_idx
   on public.innovations (category, region);
+create index if not exists innovations_relevance_idx
+  on public.innovations (relevance_status, relevance_score desc);
 
 create table if not exists public.user_innovation_state (
   user_id uuid not null references auth.users(id) on delete cascade,

@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import {
   canonicalizeUrl,
   classifyFeedItem,
+  classifyProductRelevance,
   extractImageUrls,
   extractOrganizationMetadata,
   summarizeFeedItem,
@@ -60,6 +61,7 @@ function toRecord(source, item) {
   }
 
   const classification = classifyFeedItem(item);
+  const relevance = classifyProductRelevance(item);
   const organizationMetadata = extractOrganizationMetadata(source, item);
   return {
     source_id: source.id,
@@ -77,11 +79,12 @@ function toRecord(source, item) {
     category_evidence: classification.categoryEvidence,
     region: classification.region,
     region_evidence: classification.regionEvidence,
+    ...relevance,
     verification_status: "candidate",
   };
 }
 
-async function saveRecords(records) {
+async function saveRecords(records, persistRelevance) {
   const batchSize = 50;
   for (let offset = 0; offset < records.length; offset += batchSize) {
     const batch = records.slice(offset, offset + batchSize);
@@ -92,15 +95,35 @@ async function saveRecords(records) {
     if (lookupError) throw lookupError;
 
     const existingIds = new Map((existingRows ?? []).map((row) => [row.canonical_url, row.id]));
-    const stableRecords = batch.map((record) => ({
-      ...(existingIds.has(record.canonical_url) ? { id: existingIds.get(record.canonical_url) } : {}),
-      ...record,
-    }));
+    const stableRecords = batch.map((record) => {
+      const { relevance_status, relevance_score, relevance_reason, relevance_evidence, ...legacyRecord } = record;
+      return {
+        ...(existingIds.has(record.canonical_url) ? { id: existingIds.get(record.canonical_url) } : {}),
+        ...legacyRecord,
+        ...(persistRelevance ? { relevance_status, relevance_score, relevance_reason, relevance_evidence } : {}),
+      };
+    });
     const { error } = await supabase
       .from("innovations")
       .upsert(stableRecords, { onConflict: "canonical_url" });
     if (error) throw error;
   }
+}
+
+const relevanceSchemaCheck = await supabase
+  .from("innovations")
+  .select("relevance_status")
+  .limit(1);
+const persistRelevance = !relevanceSchemaCheck.error;
+if (!persistRelevance) {
+  const missingColumn = /relevance_status|schema cache/i.test(relevanceSchemaCheck.error.message ?? "");
+  if (!missingColumn) {
+    throw new Error(`Could not check relevance schema: ${relevanceSchemaCheck.error.message}`);
+  }
+  console.warn(
+    "Relevance migration is not applied. Import will continue without persisting relevance fields; " +
+      "apply supabase/migrations/20261228_add_product_relevance.sql to enable persistence.",
+  );
 }
 
 const attemptedAt = new Date().toISOString();
@@ -117,7 +140,7 @@ for (const source of rssSources) {
       .map((record) => [record.canonical_url, record])).values()];
 
     if (records.length > 0) {
-      await saveRecords(records);
+      await saveRecords(records, persistRelevance);
     }
 
     successfulSourceCount += 1;
@@ -150,7 +173,7 @@ if (statusError) {
 
 console.info(
   `Weekly check finished: ${successfulSourceCount}/${rssSources.length} sources succeeded; ` +
-    `${processedCandidateCount} feed items processed.`,
+    `${processedCandidateCount} feed items processed; relevance fields ${persistRelevance ? "persisted" : "not persisted (migration pending)"}.`,
 );
 
 if (failures.length > 0) {

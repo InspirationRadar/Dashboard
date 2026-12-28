@@ -1,9 +1,9 @@
 export const categories = [
-  { id: "all", label: "Všechny novinky" },
+  { id: "all", label: "Relevantní novinky" },
   { id: "community", label: "Komunita" },
   { id: "contests", label: "Soutěže" },
   { id: "bonuses", label: "Bonusy pro klienty" },
-  { id: "other", label: "Mimo výběr / nezařazeno" },
+  { id: "other", label: "Ostatní / nevybrané" },
 ];
 
 export const targetCategoryIds = ["community", "contests", "bonuses"];
