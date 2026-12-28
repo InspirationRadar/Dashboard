@@ -8,4 +8,4 @@ The repository reset does not change the hosted Supabase project. To remove the 
 
 The script uses no `CASCADE`; if an unrelated database object depends on one of these tables, the transaction fails rather than deleting that object. The SQL has not been run, so hosted data is not yet confirmed deleted.
 
-The current blank Pages artifact is preserved. The repository deploy workflow will be removed after this blank document is published.
+The repository no longer contains a Pages source document or deploy workflow; the latest published Pages artifact is blank.
