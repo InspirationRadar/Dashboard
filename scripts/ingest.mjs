@@ -1,0 +1,117 @@
+import Parser from "rss-parser";
+import { createClient } from "@supabase/supabase-js";
+import { canonicalizeUrl, classifyFeedItem, summarizeFeedItem } from "./classify.mjs";
+import { monitoringSources } from "../src/data.js";
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+if (!supabaseUrl || !serviceRoleKey) {
+  throw new Error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY; ingestion cannot run.");
+}
+
+const supabase = createClient(supabaseUrl, serviceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const parser = new Parser({
+  timeout: 20_000,
+  headers: { "User-Agent": "GlobalInnovationRadar/1.0 (RSS monitoring)" },
+});
+const rssSources = monitoringSources.filter(
+  (source) => source.mode === "rss" && source.enabled,
+);
+
+if (rssSources.length === 0) {
+  throw new Error("No approved RSS sources are enabled.");
+}
+
+function parsePublishedAt(item) {
+  const date = item.isoDate ?? item.pubDate;
+  if (!date) return null;
+  const timestamp = Date.parse(date);
+  return Number.isNaN(timestamp) ? null : new Date(timestamp).toISOString();
+}
+
+function toRecord(source, item) {
+  const canonicalUrl = canonicalizeUrl(item.link) ?? canonicalizeUrl(item.guid);
+  if (!canonicalUrl || !item.title?.trim()) {
+    console.warn(`Skipping malformed RSS item from ${source.name}: missing title or web URL.`);
+    return null;
+  }
+
+  const classification = classifyFeedItem(item);
+  return {
+    source_id: source.id,
+    source_name: source.name,
+    external_id: String(item.guid ?? canonicalUrl),
+    canonical_url: canonicalUrl,
+    title: item.title.trim().slice(0, 500),
+    summary: summarizeFeedItem(item),
+    published_at: parsePublishedAt(item),
+    source_categories: (item.categories ?? []).map(String).slice(0, 30),
+    category: classification.category,
+    category_evidence: classification.categoryEvidence,
+    region: classification.region,
+    region_evidence: classification.regionEvidence,
+    verification_status: "candidate",
+  };
+}
+
+const attemptedAt = new Date().toISOString();
+let successfulSourceCount = 0;
+let processedCandidateCount = 0;
+const failures = [];
+
+for (const source of rssSources) {
+  try {
+    const feed = await parser.parseURL(source.url);
+    const records = (feed.items ?? [])
+      .map((item) => toRecord(source, item))
+      .filter(Boolean);
+
+    if (records.length > 0) {
+      const { error } = await supabase
+        .from("innovations")
+        .upsert(records, { onConflict: "canonical_url", ignoreDuplicates: true });
+      if (error) throw error;
+    }
+
+    successfulSourceCount += 1;
+    processedCandidateCount += records.length;
+    console.info(`${source.name}: processed ${records.length} feed items.`);
+  } catch (error) {
+    failures.push({ source: source.name, error });
+    console.error(`${source.name}: ingestion failed:`, error);
+  }
+}
+
+const statusUpdate = {
+  last_attempted_at: attemptedAt,
+  last_run_ok: failures.length === 0,
+  successful_source_count: successfulSourceCount,
+  failed_source_count: failures.length,
+  updated_at: new Date().toISOString(),
+};
+if (failures.length === 0) {
+  statusUpdate.last_success_at = statusUpdate.updated_at;
+}
+
+const { error: statusError } = await supabase
+  .from("monitor_status")
+  .update(statusUpdate)
+  .eq("id", true);
+if (statusError) {
+  throw new Error(`Could not update monitor status: ${statusError.message}`);
+}
+
+console.info(
+  `Weekly check finished: ${successfulSourceCount}/${rssSources.length} sources succeeded; ` +
+    `${processedCandidateCount} feed items processed.`,
+);
+
+if (failures.length > 0) {
+  throw new AggregateError(
+    failures.map(({ error }) => error),
+    `Weekly ingestion failed for ${failures.map(({ source }) => source).join(", ")}.`,
+  );
+}

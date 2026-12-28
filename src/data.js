@@ -4,6 +4,56 @@ export const categories = [
   { id: "contests", label: "Soutěže", icon: "✳" },
   { id: "community", label: "Komunita", icon: "◎" },
   { id: "bonuses", label: "Bonusy", icon: "✦" },
+  { id: "unassigned", label: "Nezařazeno", icon: "?" },
+];
+
+export const regions = [
+  { id: "all", label: "Všechny regiony" },
+  { id: "europe", label: "Evropa" },
+  { id: "north_america", label: "Severní Amerika" },
+  { id: "latin_america", label: "Latinská Amerika" },
+  { id: "asia_pacific", label: "Asie a Pacifik" },
+  { id: "africa", label: "Afrika" },
+  { id: "global", label: "Globální" },
+  { id: "unassigned", label: "Region neurčen" },
+];
+
+export const monitoringSources = [
+  {
+    id: "betsson-group",
+    name: "Betsson Group",
+    url: "https://betssongroup.com/feed/",
+    mode: "rss",
+    enabled: true,
+  },
+  {
+    id: "igaming-business",
+    name: "iGaming Business",
+    url: "https://igamingbusiness.com/feed/",
+    mode: "rss",
+    enabled: true,
+  },
+  {
+    id: "sbc-news",
+    name: "SBC News",
+    url: "https://sbcnews.co.uk/feed/",
+    mode: "rss",
+    enabled: true,
+  },
+  {
+    id: "genius-sports",
+    name: "Genius Sports",
+    url: "https://www.geniussports.com/newsroom/",
+    mode: "manual",
+    enabled: false,
+  },
+  {
+    id: "entain",
+    name: "Entain",
+    url: "https://www.entaingroup.com/news-insights/latest-news/",
+    mode: "manual",
+    enabled: false,
+  },
 ];
 
 export const signals = [
@@ -14,7 +64,8 @@ export const signals = [
     description:
       "Ilustrační koncept: společné místnosti k zápasům s tipováním, reakcemi a diskusí vedenou tvůrci obsahu.",
     operator: "Tipsport · ukázkový profil",
-    market: "Střední Evropa",
+    market: "Region neurčen",
+    region: "unassigned",
     date: "Ukázkový záznam",
     status: "Komunita",
     icon: "◎",
@@ -28,7 +79,8 @@ export const signals = [
     description:
       "Ilustrační koncept: týdenní soutěž v tipování zdarma se žebříčkem jednotlivců, týmů a skupin přátel.",
     operator: "Northstar Play · fiktivní",
-    market: "Globální koncept",
+    market: "Region neurčen",
+    region: "unassigned",
     date: "Ukázkový záznam",
     status: "Soutěž",
     icon: "✳",
@@ -42,7 +94,8 @@ export const signals = [
     description:
       "Ilustrační koncept: nabídka živých sázkových příležitostí přizpůsobená klíčovým okamžikům utkání.",
     operator: "Fieldnote Sports · fiktivní",
-    market: "Globální koncept",
+    market: "Region neurčen",
+    region: "unassigned",
     date: "Ukázkový záznam",
     status: "Sázky",
     icon: "↗",
@@ -56,7 +109,8 @@ export const signals = [
     description:
       "Ilustrační koncept: noví zákazníci si vyberou z několika přehledně popsaných typů uvítací odměny.",
     operator: "Northstar Play · fiktivní",
-    market: "Globální koncept",
+    market: "Region neurčen",
+    region: "unassigned",
     date: "Ukázkový záznam",
     status: "Bonus",
     icon: "✦",

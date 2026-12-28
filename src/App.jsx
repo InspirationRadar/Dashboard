@@ -1,5 +1,29 @@
-import { useMemo, useState } from "react";
-import { categories, categoryMetrics, signals } from "./data.js";
+import { useEffect, useMemo, useState } from "react";
+import AuthPanel from "./AuthPanel.jsx";
+import { categories, categoryMetrics, monitoringSources, regions, signals } from "./data.js";
+import { supabase, supabaseConfiguration } from "./supabaseClient.js";
+
+const demoSignals = signals.map((signal) => ({
+  ...signal,
+  id: `demo-${signal.id}`,
+  summary: signal.description,
+  source_name: signal.operator,
+  verification_status: "demo",
+}));
+
+function getCategoryLabel(id) {
+  return categories.find((category) => category.id === id)?.label ?? "Nezařazeno";
+}
+
+function getRegionLabel(id) {
+  return regions.find((region) => region.id === id)?.label ?? "Region neurčen";
+}
+
+function formatDate(value) {
+  if (!value) return "Datum neuvedeno";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Datum neuvedeno" : date.toLocaleDateString("cs-CZ");
+}
 
 function LogoMark() {
   return (
@@ -21,52 +45,281 @@ function MiniBars({ active }) {
   );
 }
 
-function SignalCard({ signal }) {
+function SignalCard({ signal, isRead, readPending, readAvailable, readStateLoading, isSignedIn, onToggleRead, onLoginRequired }) {
+  const isDemo = signal.verification_status === "demo";
   return (
     <article className="signal-card">
       <div className="signal-card-top">
-        <span className={`signal-icon ${signal.color}`}>{signal.icon}</span>
-        <span className={`signal-tag ${signal.color}`}>{signal.status}</span>
+        <span className={`signal-icon ${signal.color ?? "blue"}`}>{signal.icon ?? "◈"}</span>
+        <span className={`signal-tag ${signal.color ?? "blue"}`}>{getCategoryLabel(signal.category)}</span>
+        <span className={`candidate-badge ${isRead ? "processed" : ""}`}>
+          {isDemo ? "Ukázka" : isRead ? "Přečteno" : "Neověřený kandidát"}
+        </span>
         <button className="more-button" aria-label={`Další informace: ${signal.title}`}>
           ···
         </button>
       </div>
       <h3>{signal.title}</h3>
-      <p className="signal-description">{signal.description}</p>
-      <div className="signal-score">
-        <div className="score-meta">
-          <span>Síla ukázkového signálu</span>
-          <strong>{signal.score}</strong>
-        </div>
-        <div className="score-track">
-          <span className={signal.color} style={{ width: `${signal.score}%` }} />
-        </div>
-      </div>
+      <p className="signal-description">{signal.summary || "Popis ve zdroji není k dispozici."}</p>
       <div className="signal-card-footer">
-        <span>{signal.operator}</span>
-        <span>{signal.market}</span>
+        <span>{signal.source_name ?? "Zdroj neuveden"} · {formatDate(signal.published_at ?? signal.date)}</span>
+        <span>Region: {getRegionLabel(signal.region)}</span>
       </div>
+      {signal.canonical_url && (
+        <a className="source-link" href={signal.canonical_url} target="_blank" rel="noreferrer">
+          Otevřít původní článek ↗
+        </a>
+      )}
+      {!isDemo && (
+        <button
+          className={`read-button ${isRead ? "is-read" : ""}`}
+          type="button"
+          disabled={!readAvailable || readPending || readStateLoading}
+          title={!readAvailable ? "Sdílený stav bude dostupný po nastavení Supabase." : readStateLoading ? "Načítám uložený stav." : ""}
+          onClick={isSignedIn ? onToggleRead : onLoginRequired}
+        >
+          {readPending ? "Ukládám…" : readStateLoading ? "Načítám stav…" : isRead ? "Označit jako nezpracované" : isSignedIn ? "Označit jako přečtené" : "Přihlásit se k označení"}
+        </button>
+      )}
     </article>
   );
 }
 
 function App() {
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedRegion, setSelectedRegion] = useState("all");
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [search, setSearch] = useState("");
+  const [items, setItems] = useState(demoSignals);
+  const [dataMode, setDataMode] = useState(supabase ? "loading" : "demo");
+  const [monitorStatus, setMonitorStatus] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [user, setUser] = useState(null);
+  const [readIds, setReadIds] = useState(() => new Set());
+  const [readPendingIds, setReadPendingIds] = useState(() => new Set());
+  const [readStateLoading, setReadStateLoading] = useState(false);
+  const [readError, setReadError] = useState("");
+  const [authPrompt, setAuthPrompt] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+
+    let active = true;
+    async function loadPublicData() {
+      try {
+        const [itemsResult, statusResult] = await Promise.all([
+          supabase
+            .from("innovations")
+            .select("id, source_id, source_name, canonical_url, title, summary, published_at, category, category_evidence, region, region_evidence, verification_status")
+            .order("published_at", { ascending: false, nullsFirst: false })
+            .limit(500),
+          supabase
+            .from("monitor_status")
+            .select("last_attempted_at, last_success_at, last_run_ok, successful_source_count, failed_source_count")
+            .eq("id", true)
+            .maybeSingle(),
+        ]);
+        if (itemsResult.error) throw itemsResult.error;
+        if (statusResult.error) throw statusResult.error;
+        if (!active) return;
+
+        setItems(itemsResult.data ?? []);
+        setMonitorStatus(statusResult.data);
+        setDataMode("live");
+      } catch (error) {
+        if (!active) return;
+        setLoadError(error.message);
+        setItems(demoSignals);
+        setDataMode("error");
+      }
+    }
+
+    loadPublicData();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+
+    let active = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) {
+        setUser(session?.user ?? null);
+        setAuthPrompt(false);
+      }
+    });
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setReadError(`Nelze ověřit přihlášení: ${error.message}`);
+        return;
+      }
+      setUser(data.session?.user ?? null);
+    }).catch((error) => {
+      if (active) setReadError(`Nelze ověřit přihlášení: ${error.message}`);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    setReadIds(new Set());
+    setReadError("");
+    if (!user) setUnreadOnly(false);
+    if (!supabase || dataMode !== "live" || !user) {
+      setReadStateLoading(false);
+      return undefined;
+    }
+    const innovationIds = items.map((item) => item.id);
+    if (innovationIds.length === 0) {
+      setReadStateLoading(false);
+      return undefined;
+    }
+
+    let active = true;
+    setReadStateLoading(true);
+    supabase
+      .from("user_innovation_state")
+      .select("innovation_id")
+      .eq("user_id", user.id)
+      .in("innovation_id", innovationIds)
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setReadError(`Stav přečtení se nepodařilo načíst: ${error.message}`);
+          setReadStateLoading(false);
+          return;
+        }
+        setReadIds(new Set((data ?? []).map((row) => row.innovation_id)));
+        setReadStateLoading(false);
+      })
+      .catch((error) => {
+        if (active) {
+          setReadError(`Stav přečtení se nepodařilo načíst: ${error.message}`);
+          setReadStateLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dataMode, user?.id, items]);
+
+  const displayedSignals = dataMode === "live" ? items : demoSignals;
+  const categoryCards = dataMode === "live"
+    ? categories.slice(1).map((category) => ({
+        ...category,
+        category: category.id,
+        value: displayedSignals.filter((signal) => signal.category === category.id).length,
+        demo: false,
+        color: categoryMetrics.find((metric) => metric.category === category.id)?.color ?? "violet",
+      }))
+    : categoryMetrics.map((metric) => ({ ...metric, demo: true }));
 
   const visibleSignals = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return signals.filter((signal) => {
+    return displayedSignals.filter((signal) => {
       const matchesCategory =
-        selectedCategory === "all" || signal.category === selectedCategory;
+        selectedCategory === "all" ||
+        (selectedCategory === "unassigned"
+          ? signal.category === "unassigned"
+          : signal.category === selectedCategory);
+      const matchesRegion =
+        selectedRegion === "all" || signal.region === selectedRegion;
+      const matchesUnread = !unreadOnly || !readIds.has(signal.id);
       const matchesQuery =
         !query ||
-        `${signal.title} ${signal.description} ${signal.operator} ${signal.market}`
+        `${signal.title} ${signal.summary ?? signal.description ?? ""} ${signal.source_name ?? signal.operator ?? ""} ${getCategoryLabel(signal.category)} ${getRegionLabel(signal.region)}`
           .toLowerCase()
           .includes(query);
-      return matchesCategory && matchesQuery;
+      return matchesCategory && matchesRegion && matchesUnread && matchesQuery;
     });
-  }, [selectedCategory, search]);
+  }, [displayedSignals, selectedCategory, selectedRegion, unreadOnly, readIds, search]);
+
+  async function toggleRead(signal) {
+    if (!supabase || dataMode !== "live") return;
+    if (!user) {
+      setAuthPrompt(true);
+      return;
+    }
+
+    setReadError("");
+    setReadPendingIds((current) => new Set(current).add(signal.id));
+    const wasRead = readIds.has(signal.id);
+    try {
+      const result = wasRead
+        ? await supabase
+            .from("user_innovation_state")
+            .delete()
+            .eq("user_id", user.id)
+            .eq("innovation_id", signal.id)
+        : await supabase
+            .from("user_innovation_state")
+            .upsert(
+              { user_id: user.id, innovation_id: signal.id, read_at: new Date().toISOString() },
+              { onConflict: "user_id,innovation_id" },
+            );
+      if (result.error) throw result.error;
+      setReadIds((current) => {
+        const next = new Set(current);
+        if (wasRead) next.delete(signal.id);
+        else next.add(signal.id);
+        return next;
+      });
+    } catch (error) {
+      setReadError(`Změnu stavu se nepodařilo uložit: ${error.message}`);
+    } finally {
+      setReadPendingIds((current) => {
+        const next = new Set(current);
+        next.delete(signal.id);
+        return next;
+      });
+    }
+  }
+
+  function toggleUnreadFilter() {
+    if (dataMode !== "live") return;
+    if (!user) {
+      setAuthPrompt(true);
+      return;
+    }
+    setUnreadOnly((current) => !current);
+  }
+
+  const monitorMessage = (() => {
+    if (dataMode === "demo") {
+      return supabaseConfiguration === "invalid"
+        ? "Nastavení Supabase není platné. Zobrazuji ukázková data; živý sběr a synchronizace nejsou aktivní."
+        : "Zobrazuji ukázková data. Týdenní sběr a synchronizace přečtených nejsou aktivní do nastavení Supabase.";
+    }
+    if (dataMode === "loading") {
+      return "Načítám veřejné záznamy. Než se načtení dokončí, zůstávají zobrazená ukázková data.";
+    }
+    if (dataMode === "error") {
+      return `Databázi se nepodařilo načíst. Zobrazuji pouze ukázková data. ${loadError}`;
+    }
+    if (!monitorStatus?.last_success_at && monitorStatus?.last_attempted_at && !monitorStatus.last_run_ok) {
+      return `Poslední kontrola ${formatDate(monitorStatus.last_attempted_at)} nebyla úspěšná; žádná úspěšná kontrola zatím neproběhla.`;
+    }
+    if (!monitorStatus?.last_success_at) {
+      return "Databáze je dostupná, ale první úspěšná týdenní kontrola ještě neproběhla.";
+    }
+    const lastSuccess = new Date(monitorStatus.last_success_at);
+    const isStale = Number.isNaN(lastSuccess.getTime()) || Date.now() - lastSuccess.getTime() > 9 * 24 * 60 * 60 * 1000;
+    if (!monitorStatus.last_run_ok) {
+      return `Poslední kontrola nebyla úplná (${monitorStatus.failed_source_count ?? 0} zdrojů selhalo). Naposledy úspěšně: ${formatDate(monitorStatus.last_success_at)}.`;
+    }
+    if (isStale) {
+      return `Týdenní kontrola je opožděná. Poslední úspěšná kontrola: ${formatDate(monitorStatus.last_success_at)}.`;
+    }
+    return `Poslední úspěšná kontrola: ${formatDate(monitorStatus.last_success_at)}. Položky jsou neověřené kandidáty.`;
+  })();
 
   return (
     <div className="app-shell">
@@ -88,7 +341,7 @@ function App() {
         <div className="sidebar-label">PRACOVNÍ PROSTOR</div>
         <nav className="side-nav" aria-label="Hlavní navigace">
           <a className="nav-item active" href="#overview"><span>◫</span> Přehled</a>
-          <a className="nav-item" href="#signals"><span>◈</span> Knihovna signálů <span className="nav-count">04</span></a>
+          <a className="nav-item" href="#signals"><span>◈</span> Kandidáti <span className="nav-count">{displayedSignals.length.toString().padStart(2, "0")}</span></a>
           <a className="nav-item" href="#operators"><span>▤</span> Provozovatelé</a>
         </nav>
 
@@ -103,7 +356,7 @@ function App() {
               <span className={`nav-category-dot ${category.id}`} />
               {category.label}
               <span className="nav-category-count">
-                {signals.filter((signal) => signal.category === category.id).length}
+                {displayedSignals.filter((signal) => signal.category === category.id).length}
               </span>
             </button>
           ))}
@@ -115,11 +368,12 @@ function App() {
             <span><strong>Potřebujete poradit?</strong><small>Otevřít průvodce</small></span>
             <span className="help-arrow">↗</span>
           </div>
-          <div className="profile">
-            <div className="profile-avatar">JN</div>
-            <span><strong>Jana Nováková</strong><small>Analytička</small></span>
-            <span className="profile-menu">···</span>
-          </div>
+          <AuthPanel
+            supabase={supabase}
+            user={user}
+            forceOpen={authPrompt}
+            onDismiss={() => setAuthPrompt(false)}
+          />
         </div>
       </aside>
 
@@ -127,9 +381,12 @@ function App() {
         <header className="topbar">
           <div className="breadcrumbs"><span>Pracovní prostor</span><b>/</b><strong>Přehled</strong></div>
           <div className="topbar-actions">
-            <span className="demo-status"><span /> Ukázková data</span>
+            <span className={`demo-status ${dataMode === "live" ? "live" : ""}`}><span /> {dataMode === "live" ? "Veřejné kandidáty" : "Ukázková data"}</span>
+            {supabase && <button className="auth-mobile-trigger" type="button" onClick={() => setAuthPrompt(true)}>{user ? "Účet" : "Přihlásit"}</button>}
             <button className="icon-button" aria-label="Upozornění">♧<i /></button>
-            <div className="top-avatar">JN</div>
+            <button className={`top-avatar ${user ? "signed-in" : "anonymous"}`} type="button" title={user?.email ?? "Veřejný přístup"} onClick={() => supabase && setAuthPrompt(true)}>
+              {user?.email?.slice(0, 1).toUpperCase() ?? "G"}
+            </button>
           </div>
         </header>
 
@@ -148,10 +405,39 @@ function App() {
 
           <div className="demo-banner">
             <span className="demo-banner-icon">i</span>
-            <p><strong>Ilustrační ukázková data</strong> — zobrazené signály a skóre jsou smyšlené příklady, nikoli ověřený průzkum trhu. Nejsou připojené žádné živé zdroje.</p>
+            <p>
+              <strong>{dataMode === "live" ? "Stav importu" : "Stav monitoru"}</strong>
+              {" — "}{dataMode === "live"
+                ? monitorMessage
+                : `${monitorMessage} Záznamy v ukázkové sadě jsou smyšlené.`}
+            </p>
             <span className="banner-scope">CELÝ SVĚT</span>
           </div>
 
+          {dataMode === "live" ? (
+            <section className="metrics-grid" aria-label="Počty importovaných kandidátů">
+              <article className="metric-card">
+                <div className="metric-card-heading"><span>Kandidáti v databázi</span><span className="metric-icon blue">◈</span></div>
+                <div className="metric-value">{displayedSignals.length.toString().padStart(2, "0")}</div>
+                <div className="metric-caption">Až 500 nejnovějších záznamů</div>
+              </article>
+              <article className="metric-card">
+                <div className="metric-card-heading"><span>Zařazené oblasti</span><span className="metric-icon violet">▦</span></div>
+                <div className="metric-value">{new Set(displayedSignals.filter((signal) => signal.category !== "unassigned").map((signal) => signal.category)).size}</div>
+                <div className="metric-caption">Nejednoznačné oblasti zůstávají nezařazené</div>
+              </article>
+              <article className="metric-card">
+                <div className="metric-card-heading"><span>Určené regiony</span><span className="metric-icon orange">◎</span></div>
+                <div className="metric-value">{new Set(displayedSignals.filter((signal) => signal.region !== "unassigned").map((signal) => signal.region)).size}</div>
+                <div className="metric-caption">Bez odhadu podle sídla společnosti</div>
+              </article>
+              <article className="metric-card">
+                <div className="metric-card-heading"><span>Nezařazeno</span><span className="metric-icon green">?</span></div>
+                <div className="metric-value">{displayedSignals.filter((signal) => signal.category === "unassigned" || signal.region === "unassigned").length}</div>
+                <div className="metric-caption">Chybí jednoznačný údaj v RSS</div>
+              </article>
+            </section>
+          ) : (
           <section className="metrics-grid" aria-label="Ilustrační přehledové ukazatele">
             <article className="metric-card">
               <div className="metric-card-heading"><span>Ukázkové signály</span><span className="metric-icon blue">◈</span></div>
@@ -178,23 +464,24 @@ function App() {
               <div className="momentum-line"><svg viewBox="0 0 250 30" preserveAspectRatio="none" aria-hidden="true"><path d="M0 24 C18 23 22 17 42 19 S66 24 83 16 107 19 124 12 148 17 164 10 184 14 201 8 226 13 250 2" /></svg></div>
             </article>
           </section>
+          )}
 
           <section className="category-section" aria-labelledby="category-title">
             <div className="section-heading">
-            <div><h2 id="category-title">Inovace podle oblasti</h2><p>Ilustrační skóre oblastí · stupnice 0–10</p></div>
+            <div><h2 id="category-title">Inovace podle oblasti</h2><p>{dataMode === "live" ? "Počet neověřených kandidátů v jednotlivých oblastech" : "Ilustrační skóre oblastí · stupnice 0–10"}</p></div>
               <button className="text-button">Zobrazit podrobnosti <span>→</span></button>
             </div>
             <div className="category-metrics">
-              {categoryMetrics.map((metric) => (
+              {categoryCards.map((metric) => (
                 <button
                   className={`category-metric ${selectedCategory === metric.category ? "selected" : ""}`}
                   key={metric.category}
                   onClick={() => setSelectedCategory(selectedCategory === metric.category ? "all" : metric.category)}
                 >
                   <div className="category-metric-title"><span className={`category-dot ${metric.color}`} />{metric.label}<span className="metric-arrow">↗</span></div>
-                  <div className="category-metric-value">{metric.value}<small> / 10 ukázkové skóre</small></div>
-                  <div className="category-metric-footer"><span className="metric-change neutral">UKÁZKA</span><span>nejde o ověřenou aktivitu</span></div>
-                  <MiniBars active={selectedCategory === metric.category} />
+                  <div className="category-metric-value">{metric.value}<small>{metric.demo ? " / 10 ukázkové skóre" : " kandidátů"}</small></div>
+                  <div className="category-metric-footer"><span className="metric-change neutral">{metric.demo ? "UKÁZKA" : "RSS"}</span><span>{metric.demo ? "nejde o ověřenou aktivitu" : "neověřené záznamy"}</span></div>
+                  {metric.demo && <MiniBars active={selectedCategory === metric.category} />}
                 </button>
               ))}
             </div>
@@ -202,14 +489,47 @@ function App() {
 
           <section className="signals-section" id="signals" aria-labelledby="signals-title">
             <div className="section-heading signals-heading">
-              <div><h2 id="signals-title">Nové signály</h2><p>Ukázkové nápady pro další diskusi</p></div>
+              <div><h2 id="signals-title">{dataMode === "live" ? "Noví kandidáti" : "Ukázkové signály"}</h2><p>{dataMode === "live" ? "RSS záznamy jsou neověřené podněty k posouzení." : "Smyšlené příklady pro předvedení přehledu."}</p></div>
               <div className="signal-controls">
                 <label className="search-box">
                   <span>⌕</span>
                   <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Hledat signály..." aria-label="Hledat signály" />
                   <kbd>⌘ K</kbd>
                 </label>
-                <button className="filter-button" onClick={() => setSelectedCategory("all")}><span>☷</span> Zrušit filtr <span className="caret">⌄</span></button>
+                <label className="filter-select-label">
+                  <span className="sr-only">Filtrovat podle oblasti</span>
+                  <select className="filter-select" value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)}>
+                    <option value="all">Všechny oblasti</option>
+                    {categories.slice(1).map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+                  </select>
+                </label>
+                <label className="filter-select-label">
+                  <span className="sr-only">Filtrovat podle regionu</span>
+                  <select className="filter-select" value={selectedRegion} onChange={(event) => setSelectedRegion(event.target.value)}>
+                    {regions.map((region) => <option key={region.id} value={region.id}>{region.label}</option>)}
+                  </select>
+                </label>
+                <button
+                  className={`filter-button ${unreadOnly ? "active" : ""}`}
+                  type="button"
+                  disabled={dataMode !== "live" || readStateLoading}
+                  aria-pressed={unreadOnly}
+                  onClick={toggleUnreadFilter}
+                >
+                  {unreadOnly ? "Pouze nepřečtené" : "Jen nezpracované"}
+                </button>
+                <button
+                  className="filter-button reset-filters-button"
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory("all");
+                    setSelectedRegion("all");
+                    setUnreadOnly(false);
+                    setSearch("");
+                  }}
+                >
+                  Zrušit filtry
+                </button>
               </div>
             </div>
             <div className="signal-tabs" role="tablist" aria-label="Filtrovat signály podle oblasti">
@@ -221,17 +541,54 @@ function App() {
                   className={selectedCategory === category.id ? "active" : ""}
                   onClick={() => setSelectedCategory(category.id)}
                 >
-                  {category.label}{category.id === "all" && <span>{signals.length}</span>}
+                  {category.label}{category.id === "all" && <span>{displayedSignals.length}</span>}
                 </button>
               ))}
             </div>
+            {dataMode === "live" && !user && (
+              <p className="read-state-note">Přečtené položky se ukládají do osobního účtu. <button type="button" onClick={() => setAuthPrompt(true)}>Přihlásit se</button> pro synchronizaci mezi zařízeními.</p>
+            )}
+            {readError && <p className="inline-error" role="alert">{readError}</p>}
             {visibleSignals.length > 0 ? (
-              <div className="signal-grid">{visibleSignals.map((signal) => <SignalCard key={signal.id} signal={signal} />)}</div>
+              <div className="signal-grid">
+                {visibleSignals.map((signal) => (
+                  <SignalCard
+                    key={signal.id}
+                    signal={signal}
+                    isRead={readIds.has(signal.id)}
+                    readPending={readPendingIds.has(signal.id)}
+                    readAvailable={Boolean(supabase) && dataMode === "live"}
+                    readStateLoading={readStateLoading}
+                    isSignedIn={Boolean(user)}
+                    onToggleRead={() => toggleRead(signal)}
+                    onLoginRequired={() => setAuthPrompt(true)}
+                  />
+                ))}
+              </div>
             ) : (
-              <div className="empty-state"><span>⌕</span><strong>Žádné odpovídající ukázkové signály</strong><p>Zkuste jiné hledání nebo oblast.</p></div>
+              <div className="empty-state"><span>⌕</span><strong>Žádní odpovídající kandidáti</strong><p>Upravte hledání nebo zkuste jinou oblast či region.</p></div>
             )}
           </section>
 
+          {dataMode === "live" ? (
+            <section className="operators-section" id="operators">
+              <div className="section-heading">
+                <div><h2>Sledované zdroje</h2><p>Automatický import RSS a ruční seznam ke sledování · nejde o úplné globální pokrytí</p></div>
+              </div>
+              <div className="operator-list source-list">
+                {monitoringSources.map((source) => (
+                  <div className="operator-row source-row" key={source.id}>
+                    <div className="operator-name">
+                      <span className={`operator-logo ${source.enabled ? "northstar" : "fieldnote"}`}>{source.name.slice(0, 1)}</span>
+                      <span><strong>{source.name}</strong><small>{source.mode === "rss" ? "Automatický RSS import" : "Ruční watchlist · bez automatického sběru"}</small></span>
+                    </div>
+                    <a className="source-list-link" href={source.url} target="_blank" rel="noreferrer">Otevřít zdroj ↗</a>
+                    <span className={`source-mode ${source.enabled ? "enabled" : ""}`}>{source.enabled ? "RSS aktivní" : "Ruční sledování"}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : (
           <section className="operators-section" id="operators">
             <div className="section-heading">
               <div><h2>Sledovaní provozovatelé</h2><p>Ukázkové profily · pouze ilustrativní</p></div>
@@ -259,8 +616,9 @@ function App() {
             </div>
             <p className="operator-disclaimer">Všechna skóre a profily provozovatelů jsou smyšlené ukázky a nevypovídají o ověřené aktivitě žádné společnosti.</p>
           </section>
+          )}
 
-          <footer className="page-footer"><span>ORBIT <b>·</b> CELOSVĚTOVÝ RADAR INOVACÍ</span><span>Ukázková verze <b>·</b> Bez připojení k živým tržním datům</span></footer>
+          <footer className="page-footer"><span>ORBIT <b>·</b> CELOSVĚTOVÝ RADAR INOVACÍ</span><span>{dataMode === "live" ? "Neověřené kandidáty · omezený soubor zdrojů" : "Ukázková verze · živý sběr není aktivní"}</span></footer>
         </div>
       </main>
     </div>
