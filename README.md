@@ -41,6 +41,27 @@ Migrace je určena pro nový, prázdný Supabase projekt. Vytváří tabulky a p
 
 SQL je v `supabase/migrations/202612280001_initial_schema.sql`. Vytváří katalog firem (sázkové kanceláře, skupiny, startupy, dodavatele, sportovní platformy a příklady mimo obor), oborová média, startupové adresáře, konference, tabulky kandidátů/inovací/reportů a Row Level Security.
 
+### Aktualizace existující Market Radar databáze
+
+Pokud už byla původní Market Radar migrace spuštěna, **nepouštějte ji znovu**. V SQL Editoru vytvořte nový dotaz, zkopírujte celý obsah `supabase/migrations/202612290001_candidate_review_workflow.sql` a spusťte jej jednou. Tato přírůstková migrace přidá sloupce a zabezpečení pro kontrolu kandidátů, dovolí prázdné (nevyhodnocené) skóre, doplní údaje o oprávnění k obrázkům a přidá bezpečnou publikační funkci. Existující záznamy nemaže ani neresetuje; nahradí pouze původní veřejnou politiku čtení kandidátů přístupem pro oprávněné účty. Před spuštěním ověřte, že je vybraný správný projekt. Pokud projekt používá jiné nebo částečně upravené schéma, nejprve zkontrolujte rozdíly v Table Editoru a migraci neupravujte spuštěním destruktivních SQL příkazů.
+
+### Přihlášení a role pro kontrolu kandidátů
+
+1. V Supabase otevřete **Authentication → Users → Add user** a vytvořte uživatele s e-mailem a heslem. Veřejná registrace v aplikaci není nabízena; účty zakládá správce.
+2. Otevřete **SQL Editor → New query** a přidělte roli jednomu konkrétnímu e-mailu (upravte adresu a spusťte jen pro ověřený účet):
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
+  || jsonb_build_object('role', 'analyst')
+where email = 'analyst@example.com'
+returning id, email, raw_app_meta_data ->> 'role' as role;
+```
+
+Použijte `admin` místo `analyst` pouze pro účty, které mají mít administrátorskou pravomoc. Role musí být v `app_metadata` (zde `raw_app_meta_data`), nikoli v uživatelsky upravitelném `user_metadata`. Toto oprávnění může měnit pouze důvěryhodný správce v Supabase. Uživatel se pak přihlásí v levém menu **Nové kandidáty** e-mailem a heslem; po změně role se musí odhlásit a znovu přihlásit, aby se obnovil JWT claim. Ostatní přihlášení uživatelé kandidáty neuvidí ani neupraví.
+
+Kandidát musí být ručně klasifikován jako ověřený typ (např. potvrzená novinka nebo existující funkce) a schválen před publikací. Funkce `publish_innovation_candidate` ověří roli i stav, provede zápis inovace a zdroje atomicky a je idempotentní podle `candidate_id`; automatická analýza nikdy sama kandidáta nepublikuje. Skóre se zobrazí jen po vyplnění všech pěti kritérií; váhy zůstávají 30/25/20/15/10. Obrázek se zobrazí pouze po výslovném potvrzení oprávnění a uvedení zdroje a licence/oprávnění. Odkazy z kandidátů jsou omezeny na HTTP(S).
+
 ### Připojení aplikace a uložení klíčů
 
 1. V Supabase Dashboard otevřete **Project Settings → API** (v některých verzích rozhraní **Project Settings → API Keys**). Zkopírujte **Project URL** a veřejný **anon/publishable key**. Veřejný klíč je určený pro klientskou aplikaci; přístup k datům omezuje RLS.
@@ -139,4 +160,4 @@ Výchozí skóre 0–100 vychází z vah relevance 30 %, originality 25 %, pří
 
 Funkční základ zahrnuje responzivní český dashboard, světlo/tmu, základní navigaci, filtrování demonstračních položek, oblíbené položky v aktuálním běhu, detail položky, schéma a počáteční katalog, RSS/Atom sběr, základní klasifikaci, volitelnou vrstvu AI, kontrolu dostupnosti a týdenní report. Vnější systémy se aktivují až po nasazení Supabase, secrets, ověření zdrojů a spuštění workflow.
 
-Přihlášení a správa interních poznámek, editace zdrojů přímo v rozhraní, persistované oblíbené položky, automatické sémantické slučování, PDF/CSV export, automatické ověření všech URL, katalogové logotypy a screenshoty, hotový Vercel/Cloudflare workflow a test proti živému Supabase nejsou v této iteraci dokončené. Aplikace se bez konfigurace externích služeb nesmí vydávat za aktivní monitoring.
+Přihlášení a bezpečně chráněná kontrola/publikace kandidátů vyžadují spuštění nové migrace a ruční vytvoření uživatelů s rolí. Správa interních poznámek, editace zdrojů přímo v rozhraní, persistované oblíbené položky, automatické sémantické slučování, automatické ověření všech URL, katalogové logotypy a screenshoty, hotový Vercel/Cloudflare workflow a test proti živému Supabase nejsou v této iteraci dokončené. Loga a produktové obrázky se bez ověřeného souhlasu/licence nezobrazují. Aplikace se bez konfigurace externích služeb nesmí vydávat za aktivní monitoring.
