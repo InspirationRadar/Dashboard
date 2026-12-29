@@ -4,7 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, Bot, Building2, CalendarDays, Check,
   ChevronDown, ChevronRight, CircleHelp, Compass, ExternalLink, FileBarChart2, Filter,
-  Globe2, Heart, Image as ImageIcon, LayoutDashboard, Lightbulb, ListFilter, LogOut, Menu, Moon, MoreHorizontal, Plus,
+  Globe2, Heart, Image as ImageIcon, LayoutDashboard, Lightbulb, ListFilter, LockKeyhole, LogOut, Menu, Moon, MoreHorizontal, Plus,
   Radar, Search, Settings, ShieldCheck, Sparkles, Sun, Tag, Target, TrendingUp, Users, X,
 } from "lucide-react";
 import {
@@ -12,6 +12,8 @@ import {
 } from "recharts";
 import { brand } from "./config/brand";
 import { CandidateReview } from "./CandidateReview";
+import { AuthScreen } from "./AuthScreen";
+import { UserManagement } from "./UserManagement";
 import { demoCompanies, demoInnovations } from "./data/demo";
 import { supabase } from "./lib/supabase";
 import type { Company, Innovation, Source } from "./lib/types";
@@ -94,6 +96,9 @@ function App() {
   const [monitorStats, setMonitorStats] = useState<{ innovations: number; companies: number; sources: number; okSources: number; failedSources: number; startups: number; latestRun: { run_type: string; started_at: string; status: string; sources_checked: number; candidates_found: number; errors: number } | null } | null>(null);
   const [toast, setToast] = useState("");
   const [sourceSearch, setSourceSearch] = useState("");
+  const [profile, setProfile] = useState<{ role: "user"|"analyst"|"admin"; account_status: "pending"|"active"|"rejected"|"blocked"; first_name: string; last_name: string; email: string }|null>(null);
+  const [profileMenu, setProfileMenu] = useState(false);
+  const [pendingUserCount,setPendingUserCount]=useState(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -115,11 +120,41 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!supabase) return;
+    if (!session?.user) {
+      setProfile(null);
+      setFavorites([]);
+      return;
+    }
+    void supabase.from("market_radar_profiles").select("role,account_status,first_name,last_name,email")
+      .eq("user_id",session.user.id).maybeSingle()
+      .then(({ data, error }) => {
+        if (error) console.error("Profile lookup failed:", error.message);
+        setProfile(data as typeof profile);
+      });
+  }, [session?.user?.id]);
+
+  useEffect(() => {
+    if (!supabase || !session?.user || profile?.account_status !== "active") return;
+    void supabase.from("favorites").select("innovation_id").eq("user_id",session.user.id)
+      .then(({ data, error }) => {
+        if (error) console.error("Favorites lookup failed:", error.message);
+        else setFavorites((data ?? []).map((row) => row.innovation_id));
+      });
+  }, [session?.user?.id, profile?.account_status]);
+
+  useEffect(()=>{
+    if(!supabase || profile?.role !== "admin") return;
+    void supabase.from("market_radar_profiles").select("user_id",{count:"exact",head:true}).eq("account_status","pending")
+      .then(({count,error})=>{if(error)console.error("Pending user count failed:",error.message);else setPendingUserCount(count??0);});
+  },[profile?.role,page,dataRevision]);
+
+  useEffect(() => {
     const load = async () => {
       if (!supabase) return;
       const age = period === "Posledních 30 dní" ? 30 : period === "Poslední 3 měsíce" ? 90 : period === "Poslední rok" ? 365 : 7;
       const since = period === "Vlastní období" ? null : new Date(Date.now() - age * 86_400_000).toISOString();
-      let innovationQuery = supabase.from("innovations").select("*, companies(name,company_type,logo_url,logo_usage_confirmed), innovation_sources(sources(name,url),candidate_id), innovation_category_links(innovation_categories(name))", { count: "exact" }).eq("is_relevant", true).order("published_at", { ascending: false }).limit(100);
+      let innovationQuery = supabase.from("innovations").select("*, companies(name,company_type,country,logo_url,logo_usage_confirmed), innovation_sources(sources(name,url),candidate_id), innovation_category_links(innovation_categories(name)),innovation_images(id,url,source_url,attribution,license,usage_confirmed,approval_status)", { count: "exact" }).eq("is_relevant", true).order("published_at", { ascending: false }).limit(100);
       if (since) innovationQuery = innovationQuery.gte("published_at", since);
       const [innovationResult, companyResult, sourceResult, okSourceResult, failedResult, startupResult, runResult, categoryResult] = await Promise.all([
         innovationQuery,
@@ -141,22 +176,26 @@ function App() {
       setInnovations((innovationResult.data ?? []).map((item: any) => {
         const category = item.innovation_category_links?.[0]?.innovation_categories?.name ?? "Nezařazeno";
         const sourceRows = (item.innovation_sources ?? []).flatMap((link: any) => link.sources ? [{ name: link.sources.name, url: link.sources.url, published_at: item.published_at }] : []);
+        const approvedImages = (item.innovation_images ?? [])
+          .filter((image: any)=>image.approval_status==="approved" && image.usage_confirmed)
+          .map((image: any)=>({url:image.url,source_url:image.source_url,attribution:image.attribution,license:image.license,usage_confirmed:true}));
+        const jsonImages = Array.isArray(item.product_images) ? item.product_images : [];
         return {
           id: item.id, title: item.title, company: item.companies?.name ?? "Neznámá společnost",
           company_type: item.companies?.company_type ?? "Ostatní", category,
-          market: item.market ?? "Neuvedeno", published_at: item.published_at ?? item.created_at,
+          market: item.market ?? "Neuvedeno", country: item.companies?.country ?? null, published_at: item.published_at ?? item.created_at, discovered_at: item.discovered_at ?? null,
           summary: item.summary ?? "", description: item.description ?? "", tipsport_fit: item.tipsport_fit ?? "Zatím nevyhodnoceno.",
           how_it_works: item.how_it_works, what_is_original: item.what_is_original, problem_solved: item.problem_solved, user_benefit: item.user_benefit,
           implementation_effort: item.implementation_effort, responsible_gambling_impact: item.responsible_gambling_impact,
           score_breakdown: item.score_breakdown ?? {}, score: item.score ?? null, verification_status: item.verification_status ?? "Kandidát",
-          source_url: sourceRows[0]?.url ?? item.source_url ?? "", source_name: sourceRows[0]?.name ?? "Původní článek",
+          source_url: item.source_url ?? sourceRows[0]?.url ?? "", source_name: sourceRows[0]?.name ?? "Původní článek",
           sources: sourceRows,
           product_image_url: item.product_image_url,
           product_image_usage_confirmed: item.product_image_usage_confirmed === true,
           product_image_source_url: item.product_image_source_url,
           product_image_attribution: item.product_image_attribution,
           product_image_license: item.product_image_license,
-          product_images: Array.isArray(item.product_images) ? item.product_images : [],
+          product_images: [...approvedImages, ...jsonImages],
           initials: (item.companies?.name ?? "??").slice(0, 2).toUpperCase(), color: "#65748b",
           logo_url: item.companies?.logo_url, logo_usage_confirmed: item.companies?.logo_usage_confirmed === true,
         };
@@ -178,7 +217,7 @@ function App() {
   }, [period, dataRevision]);
 
   useEffect(() => {
-    if (!supabase || !session || !["analyst", "admin"].includes(String(session.user.app_metadata.role))) {
+    if (!supabase || !session || !["analyst", "admin"].includes(String(profile?.role))) {
       setCandidateCount(0);
       return;
     }
@@ -187,7 +226,7 @@ function App() {
         if (error) console.error("Candidate count query failed:", error.message);
         else setCandidateCount(count ?? 0);
       });
-  }, [session, dataRevision]);
+  }, [session, profile?.role, dataRevision]);
 
   const filtered = useMemo(() => innovations.filter((item) => {
     const matchesText = `${item.title} ${item.company} ${item.summary} ${item.category}`.toLowerCase().includes(search.toLowerCase());
@@ -197,9 +236,35 @@ function App() {
     return matchesText && matchesCategory && matchesFavorite && matchesType;
   }), [innovations, search, activeCategory, favorites, page]);
 
-  const toggleFavorite = (id: string) => setFavorites((previous) => previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]);
+  const toggleFavorite = (id: string) => {
+    const removing = favorites.includes(id);
+    setFavorites((previous) => removing ? previous.filter((item) => item !== id) : [...previous, id]);
+    if (supabase && session?.user && profile?.account_status === "active") {
+      void (removing
+        ? supabase.from("favorites").delete().eq("user_id",session.user.id).eq("innovation_id",id)
+        : supabase.from("favorites").insert({ user_id: session.user.id, innovation_id: id })
+      ).then(({ error }) => {
+        if (error) { console.error("Favorite update failed:", error.message); setFavorites((previous) => removing ? [...previous, id] : previous.filter((item) => item !== id)); }
+      });
+    }
+  };
   const notice = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
   const handlePage = (label: string) => { setPage(label); setMobileNav(false); setActiveCategory("Vše"); };
+
+  if (supabase && !session) {
+    return <AuthScreen onAuthenticated={() => void supabase?.auth.getSession().then(({ data }) => setSession(data.session))} />;
+  }
+  if (supabase && session && !profile) {
+    return <main className="auth-page"><section className="auth-shell panel"><p>Načítám stav oprávnění…</p></section></main>;
+  }
+  if (supabase && session && profile && profile.account_status !== "active") {
+    const statusText = profile.account_status === "pending"
+      ? "Vaše registrace byla přijata. Přístup do Market Radaru získáte po schválení administrátorem."
+      : profile.account_status === "blocked"
+        ? "Přístup k účtu byl zablokován. Obraťte se na administrátora."
+        : "Registrace byla zamítnuta.";
+    return <main className="auth-page"><section className="auth-shell panel"><div className="auth-brand"><Radar size={24}/><b>Market Radar</b></div><h1>{profile.account_status === "pending" ? "Čeká na schválení" : "Přístup omezen"}</h1><p>{statusText}</p><button className="btn-secondary" onClick={() => void supabase?.auth.signOut()}>Odhlásit</button></section></main>;
+  }
 
   return (
     <div className="app-shell">
@@ -210,17 +275,19 @@ function App() {
         <nav className="nav-scroll">
           {navigation.map((group) => <div key={group.section} className="nav-group"><div className="nav-label">{group.section}</div>{group.items.map(({ label, icon: Icon }) => <button key={label} onClick={() => handlePage(label)} className={cn("nav-item", page === label && "nav-item-active")}><Icon size={17} strokeWidth={1.8} /><span>{label}</span>{label === "Produktové inovace" && dbReady && <span className="nav-count">{monitorStats?.innovations ?? 0}</span>}</button>)}</div>)}
           <div className="nav-group"><div className="nav-label">KONTROLA</div><button onClick={() => handlePage("Nově nalezené inovace – k ověření")} className={cn("nav-item", page === "Nově nalezené inovace – k ověření" && "nav-item-active")}><ShieldCheck size={17} strokeWidth={1.8} /><span>Nové kandidáty</span>{session && <span className="nav-count">{candidateCount}</span>}</button></div>
+          {profile?.role === "admin" && <div className="nav-group"><div className="nav-label">ADMINISTRACE</div><button onClick={() => handlePage("Správa uživatelů")} className={cn("nav-item", page === "Správa uživatelů" && "nav-item-active")}><Users size={17}/><span>Správa uživatelů</span>{pendingUserCount>0&&<span className="nav-count">{pendingUserCount}</span>}</button></div>}
           <div className="nav-group"><div className="nav-label">SPRÁVA</div><button onClick={() => handlePage("Nastavení")} className={cn("nav-item", page === "Nastavení" && "nav-item-active")}><Settings size={17} /><span>Nastavení</span></button></div>
         </nav>
         <div className="sidebar-bottom"><div className="monitor-status"><span className={cn("status-pulse", (!monitorStats?.latestRun || monitorStats.latestRun.status !== "completed") && "status-pulse-idle")} /><div><div className="text-[12px] font-semibold text-slate-700 dark:text-slate-200">{monitorStats?.latestRun ? monitorStats.latestRun.status === "completed" ? "Monitoring dokončen" : monitorStats.latestRun.status === "partial" ? "Částečný monitoring" : monitorStats.latestRun.status === "running" ? "Monitoring probíhá" : "Monitoring vyžaduje kontrolu" : "Monitoring čeká na běh"}</div><div className="mt-0.5 text-[10px] text-slate-400">{monitorStats?.latestRun ? `Poslední běh · ${formatDate(monitorStats.latestRun.started_at)}` : "Počáteční nastavení není hotové"}</div></div></div><button onClick={() => notice("Nápověda je v README.md.")} className="nav-item text-slate-500"><CircleHelp size={17} /><span>Nápověda a podpora</span></button></div>
       </aside>
 
       <main className="main-pane">
-        <header className="topbar"><button className="icon-btn lg:hidden" onClick={() => setMobileNav(true)} aria-label="Otevřít navigaci"><Menu size={19} /></button><div className="breadcrumb"><span>Market intelligence</span><ChevronRight size={14} /><strong>{page}</strong></div><div className="topbar-actions"><div className="global-search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Hledat inovace, firmy..." aria-label="Hledat inovace a firmy" /><kbd>⌘ K</kbd></div><button aria-label="Přepnout režim" className="icon-btn theme-toggle" onClick={() => setDark(!dark)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button><button className="icon-btn notification-btn" aria-label="Notifikace" onClick={() => notice("Nemáte žádná nová upozornění.")}><Bell size={18} /><span /></button>{session ? <button className="user-avatar session-avatar" title={session.user.email ?? "Odhlásit"} aria-label="Odhlásit" onClick={() => void supabase?.auth.signOut()}><LogOut size={14} /></button> : <div className="user-avatar">TP</div>}</div></header>
+        <header className="topbar"><button className="icon-btn lg:hidden" onClick={() => setMobileNav(true)} aria-label="Otevřít navigaci"><Menu size={19} /></button><div className="breadcrumb"><span>Market intelligence</span><ChevronRight size={14} /><strong>{page}</strong></div><div className="topbar-actions"><div className="global-search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Hledat inovace, firmy..." aria-label="Hledat inovace a firmy" /><kbd>⌘ K</kbd></div><button aria-label="Přepnout režim" className="icon-btn theme-toggle" onClick={() => setDark(!dark)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button><button className="icon-btn notification-btn" aria-label="Notifikace" onClick={() => notice("Nemáte žádná nová upozornění.")}><Bell size={18} /><span /></button>{session ? <div className="profile-menu-wrap"><button className="user-avatar session-avatar" title={session.user.email ?? "Profil"} aria-label="Otevřít profil" onClick={() => setProfileMenu(!profileMenu)}>{`${profile?.first_name?.[0] ?? ""}${profile?.last_name?.[0] ?? ""}` || "TP"}</button>{profileMenu&&<div className="profile-menu"><b>{profile?.first_name} {profile?.last_name}</b><span>{profile?.email}</span><small>{profile?.role==="admin"?"Administrátor":profile?.role==="analyst"?"Analytik":"Běžný uživatel"}</small><button onClick={()=>handlePage("Oblíbené")}><Heart size={14}/>Oblíbené inovace</button><button onClick={async()=>{const password=window.prompt("Nové heslo (min. 8 znaků):"); if(password&&password.length>=8&&supabase){const {error}=await supabase.auth.updateUser({password});notice(error?error.message:"Heslo bylo změněno.");}}}><LockKeyhole size={14}/>Změnit heslo</button><button onClick={()=>void supabase?.auth.signOut()}><LogOut size={14}/>Odhlásit</button></div>}</div> : <div className="user-avatar">TP</div>}</div></header>
         <div className="content-area">
           {page === "Přehled" && <Dashboard innovations={innovations} companies={companies} dbReady={dbReady} dataError={dataError} stats={monitorStats} period={period} setPeriod={setPeriod} onPage={handlePage} onSelect={setSelected} onFavorite={toggleFavorite} favorites={favorites} onNotice={notice} categoryOptions={categoryCatalog} />}
           {["Produktové inovace", "Oblíbené", "Startupy", "Technologičtí dodavatelé", "Inspirace mimo obor", "Trendy"].includes(page) && <InnovationList title={page} items={filtered} category={activeCategory} setCategory={setActiveCategory} onSelect={setSelected} favorites={favorites} onFavorite={toggleFavorite} categoryOptions={categoryCatalog} demoMode={!dbReady} />}
           {page === "Nově nalezené inovace – k ověření" && <CandidateReview user={session?.user ?? null} onPublished={() => setDataRevision((revision) => revision + 1)} />}
+          {page === "Správa uživatelů" && profile?.role === "admin" && <UserManagement />}
           {page === "Konkurence" && <DirectoryPage title="Konkurence" subtitle="Sledované sázkové kanceláře a jejich mateřské skupiny." companies={companies.filter((c) => c.company_type === "Sázková kancelář")} />}
           {page === "Sledované zdroje" && <SourcesPage search={sourceSearch} setSearch={setSourceSearch} onNotice={notice} />}
           {page === "Týdenní reporty" && <ReportsPage onNotice={notice} />}
@@ -356,8 +423,8 @@ function InnovationModal({ item, onClose, onFavorite, isFavorite, onNotice, cate
   }
   const scoreLabels: Record<string, string> = { tipsport_relevance: "Relevance pro Tipsport · 30 %", originality: "Originalita · 25 %", user_benefit: "Přínos pro uživatele · 20 %", project_fit: "Využitelnost v projektech · 15 %", technical_feasibility: "Technická realizovatelnost · 10 %" };
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="innovation-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-topline"><span className="eyebrow"><span className="eyebrow-dot" /> DETAIL INOVACE</span><button className="icon-btn" onClick={onClose} aria-label="Zavřít detail"><X size={19} /></button></div><div className="modal-company"><Logo name={item.company} initials={item.initials} color={item.color} logoUrl={item.logo_url} logoApproved={item.logo_usage_confirmed} size="lg" /><div><b>{item.company}</b><span>{item.company_type} · {item.market || "Trh neuveden"}</span></div></div><h2 id="modal-title">{item.title}</h2><div className="modal-meta"><span className="category-tag" style={{ "--tag-color": category.color, "--tag-bg": category.bg } as CSSProperties}>{category.name}</span><span>{item.published_at ? formatDate(item.published_at) : "Datum zveřejnění neuvedeno"}</span><span className="verification-tag"><span /> {item.verification_status}</span>{!isDemo && item.score !== null && <span className="relevance-score"><Target size={14} /><b>{item.score}</b><small>/100</small></span>}{!isDemo && item.score === null && <span className="unevaluated-score">Zatím nevyhodnoceno</span>}</div>{isDemo && <div className="modal-demo-note"><CircleHelp size={15} /><span>Demonstrační mechanika bez tvrzení o existujícím produktu. Všechna produktová a tržní data jsou pouze ukázková.</span></div>}
-    <div className="modal-section"><h3>Základní informace</h3><p>Společnost: <b>{item.company}</b> · Produkt: {item.company_type} · Trh: {item.market || "Zatím nedoloženo"} · Stav: {item.verification_status}</p></div>
-    <div className="modal-section"><h3>Vizuální ukázka</h3>{images.length ? <div className="product-gallery">{images.map((image, index) => <figure key={`${image.url}-${index}`}><a href={safeHttpUrl(image.source_url) || safeHttpUrl(image.url)} target="_blank" rel="noreferrer"><img src={safeHttpUrl(image.url)} alt={`Oprávněná produktová ukázka ${index + 1}`} loading="lazy" referrerPolicy="no-referrer" /></a><figcaption>{image.attribution || "Autor neuveden"} · {image.license || "Licence neuvedena"}</figcaption></figure>)}</div> : <div className="modal-image-placeholder"><ImageIcon size={22} /><span>Produktové obrázky nejsou doložené nebo nemají ověřené oprávnění k použití.</span></div>}</div>
+    <div className="modal-section"><h3>Základní informace</h3><p>Společnost: <b>{item.company}</b> · Země původu: {item.country || "Neuvedeno"} · Produkt: {item.company_type} · Trh: {item.market || "Zatím nedoloženo"} · Stav: {item.verification_status}</p><p>Datum objevení: {item.discovered_at ? formatDate(item.discovered_at) : "Neuvedeno"} · Datum publikace zdroje: {item.published_at ? formatDate(item.published_at) : "Neuvedeno"}</p>{safeHttpUrl(item.source_url)&&<a className="btn-primary origin-source-button" href={safeHttpUrl(item.source_url)} target="_blank" rel="noreferrer">Otevřít původní zdroj <ExternalLink size={14}/></a>}</div>
+    <div className="modal-section"><h3>Vizuální ukázka</h3>{images.length ? <div className="product-gallery">{images.map((image, index) => <figure key={`${image.url}-${index}`}><a href={safeHttpUrl(image.url)} target="_blank" rel="noreferrer" title="Zvětšit obrázek"><img src={safeHttpUrl(image.url)} alt={`Oprávněná produktová ukázka ${index + 1}`} loading="lazy" referrerPolicy="no-referrer" /></a><figcaption>{image.attribution || "Autor neuveden"} · {image.license || "Licence neuvedena"}{safeHttpUrl(image.source_url)&&<> · <a href={safeHttpUrl(image.source_url)} target="_blank" rel="noreferrer">Zdroj obrázku</a></>}</figcaption></figure>)}</div> : <div className="modal-image-placeholder"><ImageIcon size={22} /><span>Produktové obrázky nejsou doložené nebo nemají ověřené oprávnění k použití.</span></div>}</div>
     <div className="modal-section"><h3>Stručné shrnutí</h3><p>{item.summary || "Zatím nedoloženo."}</p></div>
     <div className="modal-section"><h3>Jak to funguje</h3><p>{item.how_it_works || item.description || "Konkrétní mechanika nebyla ve zdrojích zatím doložena."}</p></div>
     <div className="modal-section"><h3>V čem je inovace originální</h3><p>{item.what_is_original || "Originalita nebyla samostatně vyhodnocena."}</p></div>

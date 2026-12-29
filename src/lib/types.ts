@@ -6,6 +6,8 @@ export type Innovation = {
   category: string;
   market: string;
   published_at: string;
+  discovered_at?: string | null;
+  country?: string | null;
   summary: string;
   description: string;
   tipsport_fit: string;
