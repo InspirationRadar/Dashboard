@@ -175,8 +175,19 @@ export function parseFeed(xml: string, feedUrl: string) {
     const content = plain(value("description") || value("content:encoded") || value("content") || value("summary"));
     const date = value("pubDate") || value("published") || value("updated") || value("dc:date");
     const publishedAt = date && !Number.isNaN(Date.parse(plain(date))) ? new Date(plain(date)).toISOString() : null;
-    return { title: plain(value("title")) || "Bez názvu", url, content: content.slice(0, 8000), publishedAt };
-  }).filter((entry) => entry.url);
+    const imageUrls: string[] = [];
+    for (const [tag] of entry.matchAll(/<(?:media:thumbnail|media:content|enclosure)\b[^>]*>/gi)) {
+      if (/^<enclosure\b/i.test(tag) && !/type=["']image\//i.test(tag)) continue;
+      if (/^<media:content\b/i.test(tag) && !/(?:medium=["']image["']|type=["']image\/)/i.test(tag)) continue;
+      const raw = tag.match(/\burl=["']([^"']+)["']/i)?.[1];
+      if (!raw) continue;
+      try {
+        const image = new URL(plain(raw), feedUrl);
+        if (image.protocol === "https:" && !image.username && !image.password && !imageUrls.includes(image.toString())) imageUrls.push(image.toString());
+      } catch { /* malformed media metadata */ }
+    }
+    return { title: plain(value("title")) || "Bez názvu", url, content: content.slice(0, 700), publishedAt, imageUrls: imageUrls.slice(0,4) };
+  }).filter((entry) => /^https?:\/\//i.test(entry.url));
 }
 
 export function relevanceCategory(text: string) {

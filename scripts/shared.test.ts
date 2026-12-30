@@ -43,3 +43,12 @@ describe("monitoring run status", () => {
     expect(monitoringRunStatus(2, 1)).toBe("partial");
   });
 });
+
+describe("bounded source material and image leads",()=>{
+  it("caps RSS extracts and only discovers actual HTTPS image enclosures",()=>{
+    const xml='<rss><item><title>Feature</title><link>https://example.test/article</link><description>'+ 'x'.repeat(1500) +'</description><enclosure type="image/jpeg" url="https://example.test/image.jpg"/><enclosure type="audio/mpeg" url="https://example.test/audio.mp3"/><media:thumbnail url="https://example.test/thumb.jpg"/></item></rss>';
+    const [item] = parseFeed(xml,"https://example.test/feed");
+    expect(item.content.length).toBe(700);
+    expect(item.imageUrls).toEqual(["https://example.test/image.jpg","https://example.test/thumb.jpg"]);
+  });
+});

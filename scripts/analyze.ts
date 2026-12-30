@@ -1,75 +1,71 @@
-import { getAdminClient, relevanceCategory } from "./shared";
+import { getAdminClient } from "./shared";
+import { assess, companyOptions, infer, modelName, type Candidate, type Company } from "./local-analysis";
 
-const db = getAdminClient();
-const apiUrl = process.env.AI_API_URL;
-const apiKey = process.env.AI_API_KEY;
-const model = process.env.AI_MODEL;
+const mode = process.env.MARKET_RADAR_AI_MODE ?? "smoke";
+const batch = Math.max(1, Math.min(20, Number.parseInt(process.env.MARKET_RADAR_AI_BATCH ?? "5", 10) || 5));
 
-async function main() {
-  const result = await db.from("innovation_candidates").select("id,title,url,content_text,category,company_id,published_at").eq("triage_status", "pending").order("discovered_at", { ascending: true }).limit(50);
-  if (result.error) throw result.error;
-  if (!result.data.length) {
-    console.log("Není co analyzovat.");
-    return;
-  }
-  let analyzed = 0;
-  for (const candidate of result.data) {
-    if (!apiUrl || !apiKey || !model) {
-      const category = candidate.category ?? relevanceCategory(`${candidate.title} ${candidate.content_text ?? ""}`);
-      const update = await db.from("innovation_candidates").update({
-        category,
-        classification: "unverified_candidate",
-        classification_reason: category ? `Základní klasifikace podle klíčových výrazů (${category}); vyžaduje lidské ověření.` : "Bez jazykového modelu nelze spolehlivě určit kategorii; čeká na ruční kontrolu.",
-        ai_analysis: null,
-      }).eq("id", candidate.id);
-      if (update.error) throw update.error;
-      analyzed += 1;
-      continue;
-    }
-    const response = await fetch(apiUrl, {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: "Analyzuj pouze předložený zdrojový text. Nevymýšlej funkce, data, zemi, vydání, přínosy, screenshoty ani související zdroje. Nerozšiřuj informace z názvu URL. Chybějící údaje vrať jako null nebo prázdný řetězec. Za potvrzenou novinku považuj jen explicitně popsané doložené uvedení; jinak vyber unverified_candidate. Vrať pouze validní JSON s poli classification (confirmed_launch|announced_future|existing_feature|older_product|unverified_candidate|irrelevant), title, company, company_type, category, market, published_at, released_at, summary, description, how_it_works, what_is_original, problem_solved, user_benefit, tipsport_fit, implementation_effort, responsible_gambling_impact, score (0-100 nebo null), evidence_urls (pole URL pouze z textu). Všechna volná textová pole piš česky. Hodnocení zodpovědného hraní musí být samostatné a opatrné." },
-          { role: "user", content: JSON.stringify({ title: candidate.title, source_url: candidate.url, published_at: candidate.published_at, text: (candidate.content_text ?? "").slice(0, 7000) }) },
-        ],
-      }),
-      signal: AbortSignal.timeout(45_000),
-    });
-    if (!response.ok) throw new Error(`AI API HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
-    const data: any = await response.json();
-    const raw = data.choices?.[0]?.message?.content;
-    if (typeof raw !== "string") throw new Error("AI API nevrátila analyzovatelný obsah.");
-    let analysis: Record<string, unknown>;
-    try { analysis = JSON.parse(raw); } catch { throw new Error(`AI API vrátila neplatný JSON pro kandidáta ${candidate.id}.`); }
-    const classes = ["confirmed_launch", "announced_future", "existing_feature", "older_product", "unverified_candidate", "irrelevant"];
-    const classification = classes.includes(String(analysis.classification)) ? String(analysis.classification) : "unverified_candidate";
-    const numericScore = typeof analysis.score === "number" && Number.isFinite(analysis.score) ? Math.min(100, Math.max(0, Math.round(analysis.score))) : null;
-    const update = await db.from("innovation_candidates").update({
-      category: typeof analysis.category === "string" ? analysis.category.slice(0, 100) : candidate.category,
-      classification,
-      classification_reason: "AI analýza založená na textu a URL uvedeného zdroje; před publikací ověřit.",
-      ai_analysis: { ...analysis, score: numericScore, verification_status: classification, source_url: candidate.url, model },
-    }).eq("id", candidate.id);
-    if (update.error) throw update.error;
-    if (classification !== "irrelevant" && String(analysis.company_type ?? "").toLowerCase().includes("startup") && typeof analysis.company === "string" && analysis.company.trim()) {
-      const startup = await db.from("startup_candidates").insert({
-        name: analysis.company.trim().slice(0, 200),
-        source_url: candidate.url,
-        website: null,
-        market: typeof analysis.market === "string" ? analysis.market.slice(0, 100) : null,
-        relevance_reason: `Kandidát odvozený z tohoto zdroje, čeká na ruční ověření: ${String(analysis.summary ?? "").slice(0, 800)}`,
-        review_status: "candidate",
-      });
-      if (startup.error && startup.error.code !== "23505") throw startup.error;
-    }
-    analyzed += 1;
-  }
-  console.log(`Analyzováno ${analyzed} kandidátů. AI zapnuta: ${Boolean(apiUrl && apiKey && model)}.`);
+async function smoke() {
+  const candidate: Candidate = {
+    id: "smoke", title: "Testovací firma uvedla novou komunitní funkci",
+    content_text: "Testovací firma uvedla v pondělí novou bezplatnou funkci pro sdílení sportovních tipů mezi přáteli. Uživatelé si mohou vytvořit soukromou skupinu, nezávislou na sázkách. Příklad je syntetický.",
+    url: "https://example.invalid/news/community", company_id: "smoke", published_at: new Date().toISOString(),
+  };
+  const companies = [{ id: "smoke", name: "Testovací firma", company_type: "Startup" }];
+  const categories = ["Komunita", "Soutěže", "Zodpovědné hraní"];
+  const raw = await infer(candidate, companies, categories);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Model nevrátil JSON objekt.");
+  const assessment = assess(raw, candidate, companies, categories);
+  if (!assessment.analysis.summary) throw new Error("Model nevrátil české shrnutí.");
+  console.log(JSON.stringify({ mode, model: modelName, inference: "ok", synthetic: true, assessment }, null, 2));
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+async function main() {
+  if (mode === "smoke") return smoke();
+  if (mode !== "preview" && mode !== "publish") throw new Error("Neplatný režim AI.");
+  const db = getAdminClient();
+  const [result, companyResult, categoryResult] = await Promise.all([
+    db.from("innovation_candidates").select("id,title,url,content_text,published_at,company_id,source_id,sources(is_active,permitted)").eq("triage_status", "pending").eq("local_analysis_state", "queued").is("ai_analysis", null).is("reviewed_at", null).not("source_id","is",null).order("discovered_at", { ascending: true }).limit(batch),
+    db.from("companies").select("id,name,company_type").eq("is_active", true).limit(1000),
+    db.from("innovation_categories").select("name"),
+  ]);
+  if (result.error || companyResult.error || categoryResult.error) throw new Error("Načtení fronty nebo katalogu selhalo: " + (result.error?.message ?? companyResult.error?.message ?? categoryResult.error?.message));
+  const catalog = companyResult.data as Company[];
+  const categories = categoryResult.data.map(c => c.name);
+  let published = 0, exceptions = 0, failures = 0, skipped = 0;
+  for (const candidate of result.data) {
+    // Embedded relationship shape may be either an object or an array.
+    const relation = candidate.sources as unknown;
+    const source = (Array.isArray(relation) ? relation[0] : relation) as {is_active:boolean;permitted:boolean} | null;
+    if (!source?.is_active || !source.permitted) { skipped++; continue; }
+    try {
+      const options = companyOptions(candidate, catalog);
+      const raw = await infer(candidate, options, categories);
+      const decision = assess(raw, candidate, options, categories);
+      if (mode === "preview") {
+        console.log(JSON.stringify({ candidateId: candidate.id, wouldPublish: decision.publish, score: decision.analysis.score, reason: decision.reason }));
+        if (decision.publish) published++; else exceptions++;
+        continue;
+      }
+      if (decision.publish && decision.companyId) {
+        const saved = await db.rpc("market_radar_publish_local_candidate", { p_candidate_id: candidate.id, p_company_id: decision.companyId, p_analysis: decision.analysis });
+        if (saved.error) throw new Error(saved.error.message);
+        published++;
+      } else {
+        const saved = await db.from("innovation_candidates").update({
+          local_analysis_state: "exception", local_analyzed_at: new Date().toISOString(), classification: decision.analysis.classification,
+          classification_reason: decision.reason, category: decision.analysis.category, ai_analysis: decision.analysis,
+          relevance_reason: decision.reason,
+        }).eq("id", candidate.id).eq("triage_status", "pending").eq("local_analysis_state", "queued").is("ai_analysis", null).is("reviewed_at",null);
+        if (saved.error) throw new Error(saved.error.message);
+        exceptions++;
+      }
+    } catch (error) {
+      // Keep operational failures queued; a single failed candidate cannot prevent the others from running.
+      console.error("Selhala analýza kandidáta", candidate.id, error instanceof Error ? error.message.split("\n")[0].slice(0, 250) : "neznámá chyba");
+      failures++;
+    }
+  }
+  console.log(JSON.stringify({ mode, model: modelName, selected: result.data.length, publishedOrProposed: published, exceptions, failures, skipped }, null, 2));
+  if (failures) process.exitCode = 1;
+}
+main().catch(error => { console.error(error instanceof Error ? error.message.split("\n")[0] : "Lokální analýza selhala."); process.exitCode = 1; });

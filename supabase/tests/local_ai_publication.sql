@@ -1,0 +1,65 @@
+-- Disposable DB only; never execute in production.
+begin;
+insert into public.sources(id,name,url,source_type,frequency,is_active,permitted) values
+ ('10000000-0000-0000-0000-000000000001','Test RSS','https://example.test/test-feed','industry_media','daily',true,true),
+ ('10000000-0000-0000-0000-000000000002','Blocked RSS','https://example.test/blocked','industry_media','daily',false,false);
+insert into public.innovation_candidates(id,source_id,title,url,content_text,published_at,discovered_image_urls) values
+ ('10000000-0000-0000-0000-000000000011','10000000-0000-0000-0000-000000000001','Betano uvedlo novou funkci','https://example.test/article/1',
+  'Betano uvedlo novou bezplatnou funkci pro skupiny přátel.','now','["https://example.test/approved.png","https://example.test/unapproved.png"]'),
+ ('10000000-0000-0000-0000-000000000012','10000000-0000-0000-0000-000000000002','Betano uvedlo novou funkci','https://example.test/article/2',
+  'Betano uvedlo novou bezplatnou funkci pro skupiny přátel.','now','[]'),
+ ('10000000-0000-0000-0000-000000000013','10000000-0000-0000-0000-000000000001','Betano uvedlo novou funkci','https://example.test/article/3',
+  'Betano uvedlo novou bezplatnou funkci pro skupiny přátel.','now','[]');
+insert into public.market_radar_image_permissions(image_url,source_url,attribution,license)
+  values ('https://example.test/approved.png','https://example.test/article/1','Synthetic fixture','Test permission');
+select set_config('test.local_company',(select id::text from public.companies where name='Betano'),true);
+select set_config('test.local_analysis',jsonb_build_object(
+ 'company','Betano','classification','confirmed_launch','category','Komunita','title','Testovací novinka',
+ 'evidence','Betano uvedlo novou bezplatnou funkci pro skupiny přátel.',
+ 'summary','Testovací doložené shrnutí.','what_is_original','Nová bezplatná skupinová funkce.',
+ 'user_benefit','Skupiny pro přátele podporují komunikaci.','tipsport_fit','Inspirace pro nesázkovou komunitu.',
+ 'responsible_gambling_impact','neutral','score',100,
+ 'score_breakdown',(select jsonb_object_agg(k,jsonb_build_object('score',80,'rationale','Doložené testovací odůvodnění.')) from
+ (values ('tipsport_relevance'),('originality'),('user_benefit'),('project_fit'),('technical_feasibility')) d(k))
+)::text,true);
+
+do $$ begin
+  if has_function_privilege('authenticated','public.market_radar_publish_local_candidate(uuid,uuid,jsonb)','EXECUTE') or
+     has_function_privilege('anon','public.market_radar_publish_local_candidate(uuid,uuid,jsonb)','EXECUTE') then
+    raise exception 'Browser can call automatic publication';
+  end if;
+end $$;
+
+set local role service_role;
+do $$ declare new_id uuid; begin
+  begin
+    perform public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000012',current_setting('test.local_company')::uuid,current_setting('test.local_analysis')::jsonb);
+    raise exception 'Unpermitted source published' using errcode='XX000';
+  exception when raise_exception then null; end;
+  begin
+    perform public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000013',current_setting('test.local_company')::uuid,
+      current_setting('test.local_analysis')::jsonb||jsonb_build_object('evidence','Invented evidence not in the original article.'));
+    raise exception 'Invented evidence published' using errcode='XX000';
+  exception when raise_exception then null; end;
+  new_id:=public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000011',current_setting('test.local_company')::uuid,current_setting('test.local_analysis')::jsonb);
+  if new_id is null or new_id<>public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000011',current_setting('test.local_company')::uuid,current_setting('test.local_analysis')::jsonb) then
+    raise exception 'Auto-publish is not idempotent';
+  end if;
+  perform set_config('test.local_innovation',new_id::text,true);
+end $$;
+reset role;
+do $$ declare new_id uuid:=current_setting('test.local_innovation')::uuid; begin
+  if not exists(select 1 from public.innovations where id=new_id and publication_method='local_ai'
+    and score=80 and source_url='https://example.test/article/1') then
+    raise exception 'Wrong publication method, score or source';
+  end if;
+  if (select count(*) from public.innovation_images where innovation_id=new_id)<>1 or
+     not exists(select 1 from public.innovation_images where innovation_id=new_id and url='https://example.test/approved.png' and approval_status='approved') then
+    raise exception 'Incorrect image permission enforcement';
+  end if;
+  if not exists(select 1 from public.innovation_category_links where innovation_id=new_id) or
+     not exists(select 1 from public.innovation_sources where innovation_id=new_id) then
+    raise exception 'Links missing';
+  end if;
+end $$;
+rollback;

@@ -1,28 +1,63 @@
 name: AI Innovation Analysis
 
 on:
-  schedule:
-    - cron: "10 5 * * *"
+  workflow_run:
+    workflows: ["Daily Source Collection", "Weekly Innovation Candidate Collection"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = syntetický test, preview = skutečná data bez zápisu, publish = publikace"
+        type: choice
+        options: [smoke, preview, publish]
+        default: smoke
+      batch:
+        description: "Maximální počet záznamů (1–20, doporučeno 5)"
+        type: number
+        default: 5
 
 permissions:
   contents: read
 
+concurrency:
+  group: market-radar-local-ai
+  cancel-in-progress: false
+
 jobs:
   analyze:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && vars.MARKET_RADAR_LOCAL_AI_ENABLED == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
+    env:
+      MARKET_RADAR_AI_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
+      MARKET_RADAR_AI_BATCH: ${{ github.event_name == 'workflow_dispatch' && inputs.batch || vars.MARKET_RADAR_AI_BATCH || '5' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run analyze
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/market-radar-ai
+          key: market-radar-llama-b8480-qwen3-4b-q4km-3605803-ubuntu-${{ runner.arch }}-v1
+      - name: Prepare local model and CPU runtime
+        run: bash scripts/setup-local-ai.sh
+        env:
+          AI_DIR: ${{ runner.temp }}/market-radar-ai
+      - name: Synthetic AI smoke test (no database credentials)
+        if: env.MARKET_RADAR_AI_MODE == 'smoke'
+        run: npm run analyze
+      - name: Analyze permitted candidates
+        if: env.MARKET_RADAR_AI_MODE != 'smoke'
+        run: npm run analyze
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          AI_API_URL: ${{ vars.AI_API_URL }}
-          AI_API_KEY: ${{ secrets.AI_API_KEY }}
-          AI_MODEL: ${{ vars.AI_MODEL }}
