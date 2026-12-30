@@ -41,6 +41,65 @@ Migrace je určena pro nový, prázdný Supabase projekt. Vytváří tabulky a p
 
 SQL je v `supabase/migrations/202612280001_initial_schema.sql`. Vytváří katalog firem (sázkové kanceláře, skupiny, startupy, dodavatele, sportovní platformy a příklady mimo obor), oborová média, startupové adresáře, konference, tabulky kandidátů/inovací/reportů a Row Level Security.
 
+### Aktualizace existující databáze (PR s účty a kontrolou kandidátů)
+
+**Databázi nemažte ani neresetujte.** Pokud jste už spustili původní schéma, nepouštějte ho znovu. Po ověření změn v PR a před nasazením aplikace se zavádějí pouze dosud nespouštěné migrace v pořadí:
+
+1. `202612290001_candidate_review_workflow.sql`
+2. `202612300001_roles_profiles_favorites.sql`
+
+V Supabase otevřete správný projekt → **SQL Editor → New query**. Pro každou migraci zkopírujte celý soubor z `supabase/migrations/`, spusťte tlačítkem **Run** jednou a zkontrolujte výsledek. Každý skript je transakční; při chybě zastavte postup. Pokud už byla některá starší podoba těchto migrací spuštěna, **nepřepisujte ji ani nespouštějte tyto skripty naslepo**: vyžádejte si přírůstkovou migraci podle aktuálního stavu. Doporučujeme nejprve ověřit migrace na oddělené testovací databázi, připravit zálohu a omezit změny na údržbové okno (dosavadní veřejná aplikace po zpřísnění RLS ztratí přístup k datům).
+
+### Nastavení Supabase Authentication
+
+Až po úspěšných migracích a bezpečnostní kontrole:
+1. Otevřete **Authentication → Sign In / Providers**. Povolte nové registrace a poskytovatele **Email**.
+2. Vypněte **Confirm email**, anonymní přihlášení ponechte vypnuté. Nepoužívá se SMTP ani Microsoft SSO. Nastavte minimální délku hesla alespoň 8 znaků.
+3. Veřejný klíč patří pouze do `VITE_SUPABASE_ANON_KEY`, serverový klíč výhradně do GitHub Secrets. Hesla uživatelů se nikde nevypisují.
+4. Site URL a Redirect URLs nastavte na skutečnou adresu aplikace.
+
+Samotná doména e-mailu **nedokazuje vlastnictví firemního účtu**. Registrace z přesné domény `@tipsport.cz` vytvoří pouze čekající profil bez přístupu k neveřejným datům. Změny e-mailu jsou serverově zakázány. O existenci a identitě každého žadatele rozhoduje správce nezávislým kontaktem.
+
+### První administrátorský účet
+
+Po zavedení migrací vytvořte a nezávisle ověřte svůj vlastní účet: můžete jej založit v Supabase **Authentication → Users → Add user** s vlastním silným unikátním heslem, nebo při řízeném nasazení přes registrační formulář. Nepoužívejte firemní heslo. V Authentication zkopírujte **User UID** svého účtu a ověřte, že jde skutečně o účet, jehož heslo znáte vy (nikoli účet vytvořený jiným žadatelem se stejnou adresou).
+
+V SQL Editoru nahraďte příklad UID vlastním skutečným UID:
+
+```sql
+select u.id,u.email,p.role,p.account_status
+from auth.users u
+join public.market_radar_profiles p on p.user_id=u.id
+where u.id='00000000-0000-0000-0000-000000000000';
+```
+
+Pouze pro svůj nezávisle ověřený účet jednorázově spusťte:
+
+```sql
+update public.market_radar_profiles
+set role='admin', account_status='active',
+    identity_verified_at=now(), updated_at=now()
+where user_id='00000000-0000-0000-0000-000000000000'
+  and email ~* '^[^@[:space:]]+@tipsport[.]cz$'
+returning user_id,email,role,account_status;
+```
+
+Oprávnění vycházejí z aktuálního profilu, **nikoli z JWT metadata**. Pokud příkaz nevrátí právě jeden správný účet, pokračování zastavte.
+
+### Ruční schvalování uživatelů
+
+1. Uživatel se registruje a přihlásí; uvidí obrazovku „Čeká na schválení“.
+2. Vytvoří vlastní jednorázový kód (platnost 15 minut, pouze hash v databázi).
+3. Správce kontaktuje známý firemní Teams účet nebo osobně ověří konkrétního člověka. Uživatel mu tímto nezávislým kanálem předá kód. Nepoužívejte kontakt z neověřené registrace.
+4. Správce v sekci **Správa uživatelů** vloží kód a potvrdí nezávislé ověření. Databáze kontroluje obě podmínky atomicky; kód je jednorázový, maximálně pět pokusů.
+5. Uživatel získá běžnou roli a přístup ke svým oblíbeným inovacím. Správce může následně přidělit roli analytika nebo admina, účet zamítnout nebo zablokovat. Poslední aktivní administrátor je chráněn před odebráním přístupu přes aplikaci.
+
+Bez SMTP není implementované samoobslužné obnovení zapomenutého hesla. Uživatel kontaktuje správce, který ověří identitu nezávislým kanálem a domluví bezpečný administrační postup. Správce nikdy nevyžaduje současné heslo. Neodstraňujte účet bez kontroly navázaných dat a oblíbených položek.
+
+### Kontrola a publikace kandidátů
+
+Analytik i administrátor mohou upravit kandidáta a ověřit jeho klasifikaci. Pouze aktivní administrátor může publikovat schválenou inovaci. Publikační funkce ověří aktuální roli, stav kandidáta, konkrétní HTTP(S) odkaz a schválené obrázky; zápis a označení publikace proběhnou atomicky. Více obrázků lze evidovat samostatně, ale zveřejní se jen s doloženým oprávněním, zdrojem a licencí. Automatický sběr nepublikuje kandidáty. Před nasazením vyzkoušejte účty s rolí user/analyst/admin, čekající a blokovaný stav a oddělení oblíbených položek na testovací databázi. Integrační SQL testy v `supabase/tests/` jsou určené výhradně pro izolovaný testovací PostgreSQL, nikoli produkční Supabase.
+
 ### Připojení aplikace a uložení klíčů
 
 1. V Supabase Dashboard otevřete **Project Settings → API** (v některých verzích rozhraní **Project Settings → API Keys**). Zkopírujte **Project URL** a veřejný **anon/publishable key**. Veřejný klíč je určený pro klientskou aplikaci; přístup k datům omezuje RLS.
@@ -139,4 +198,4 @@ Výchozí skóre 0–100 vychází z vah relevance 30 %, originality 25 %, pří
 
 Funkční základ zahrnuje responzivní český dashboard, světlo/tmu, základní navigaci, filtrování demonstračních položek, oblíbené položky v aktuálním běhu, detail položky, schéma a počáteční katalog, RSS/Atom sběr, základní klasifikaci, volitelnou vrstvu AI, kontrolu dostupnosti a týdenní report. Vnější systémy se aktivují až po nasazení Supabase, secrets, ověření zdrojů a spuštění workflow.
 
-Přihlášení a správa interních poznámek, editace zdrojů přímo v rozhraní, persistované oblíbené položky, automatické sémantické slučování, PDF/CSV export, automatické ověření všech URL, katalogové logotypy a screenshoty, hotový Vercel/Cloudflare workflow a test proti živému Supabase nejsou v této iteraci dokončené. Aplikace se bez konfigurace externích služeb nesmí vydávat za aktivní monitoring.
+Přihlášení, profily, schvalování uživatelů, oblíbené položky, práce s kandidáty a nová RLS vyžadují spuštění migračních souborů `202612290001_candidate_review_workflow.sql` a `202612300001_roles_profiles_favorites.sql` a ruční nastavení prvního administrátora. Registrace je omezená na doménu `@tipsport.cz`, SMTP a Microsoft SSO se nepoužívají. Živý Supabase nebyl měněn. Správa interních poznámek, kompletní administrace obrázků, automatické sémantické slučování, automatické ověření všech URL, hotový Vercel/Cloudflare workflow a test proti reálným účtům budou dokončeny pouze po konfiguraci a ověření nasazeného prostředí. Loga a produktové obrázky se zobrazí pouze po ověřeném oprávnění.
