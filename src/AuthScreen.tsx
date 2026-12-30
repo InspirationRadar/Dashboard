@@ -81,3 +81,26 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void })
     </main>
   );
 }
+
+export function PendingAccount({ status, onRefresh }: { status:"pending"|"blocked"|"rejected"; onRefresh:()=>void }) {
+  const [code,setCode]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const generate=async()=>{
+    if(!supabase)return;
+    setBusy(true);setError("");setCode("");
+    const {data,error}=await supabase.rpc("request_market_radar_verification_code");
+    if(error)setError(error.message);else setCode(String(data));
+    setBusy(false);
+  };
+  return <main className="auth-page"><section className="auth-shell panel">
+    <div className="auth-brand"><Radar size={24}/><b>Market Radar</b></div>
+    <h1>{status==="pending"?"Čeká na schválení":"Přístup omezen"}</h1>
+    <p>{status==="pending"?"Vaše registrace byla přijata. Vygenerujte jednorázový kód a předejte jej administrátorovi přes svůj známý firemní účet v Teams nebo osobně.":status==="blocked"?"Přístup k účtu byl zablokován. Obraťte se na správce.":"Registrace byla zamítnuta."}</p>
+    {status==="pending"&&<><button className="btn-primary" disabled={busy} onClick={()=>void generate()}>Vygenerovat ověřovací kód</button>
+    {code&&<div className="form-field"><label htmlFor="verification-code">Jednorázový kód (platnost 15 minut)</label><input id="verification-code" readOnly value={code} onFocus={e=>e.target.select()}/><button className="btn-secondary" onClick={()=>void navigator.clipboard.writeText(code).catch(()=>setError("Kód zkopírujte ručně."))}>Zkopírovat kód</button></div>}</>}
+    {error&&<p role="alert" className="error-text">{error}</p>}
+    <button className="btn-secondary" onClick={onRefresh}>Zkontrolovat stav</button>
+    <button className="btn-secondary" onClick={()=>void supabase?.auth.signOut()}>Odhlásit</button>
+  </section></main>;
+}

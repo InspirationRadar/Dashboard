@@ -26,6 +26,8 @@ type Candidate = {
 };
 
 type Dimension = { score: string; rationale: string; uncertainty: string };
+type DraftImage = { url: string; source_url: string; attribution: string; license: string; usage_confirmed: boolean };
+const emptyImage = (): DraftImage => ({url:"",source_url:"",attribution:"",license:"",usage_confirmed:false});
 type ReviewDraft = {
   title: string;
   sourceUrl: string;
@@ -39,11 +41,7 @@ type ReviewDraft = {
   category: string;
   classification: string;
   relevanceReason: string;
-  productImageUrl: string;
-  productImageSourceUrl: string;
-  productImageAttribution: string;
-  productImageLicense: string;
-  imageUsageConfirmed: boolean;
+  images: DraftImage[];
   dimensions: Record<string, Dimension>;
 };
 
@@ -58,7 +56,19 @@ const classifications = [
 ];
 function getDraft(candidate: Candidate): ReviewDraft {
   const saved = candidate.ai_analysis?.score_breakdown ?? {};
-  const image = Array.isArray(candidate.ai_analysis?.product_images) ? candidate.ai_analysis?.product_images[0] : null;
+  const analysis = candidate.ai_analysis ?? {};
+  const images: DraftImage[] = Array.isArray(analysis.product_images) && analysis.product_images.length
+    ? analysis.product_images.filter((image: any) => image && typeof image === "object").map((image: any) => ({
+      url: typeof image.url === "string" ? image.url : "",
+      source_url: typeof image.source_url === "string" ? image.source_url : "",
+      attribution: typeof image.attribution === "string" ? image.attribution : "",
+      license: typeof image.license === "string" ? image.license : "",
+      usage_confirmed: image.usage_confirmed === true,
+    })) : analysis.product_image_url ? [{
+      url: analysis.product_image_url, source_url: analysis.product_image_source_url ?? "",
+      attribution: analysis.product_image_attribution ?? "", license: analysis.product_image_license ?? "",
+      usage_confirmed: analysis.product_image_usage_confirmed === true,
+    }] : [];
   return {
     title: candidate.title,
     sourceUrl: candidate.url,
@@ -72,11 +82,7 @@ function getDraft(candidate: Candidate): ReviewDraft {
     category: candidate.category ?? "",
     classification: candidate.classification,
     relevanceReason: candidate.relevance_reason ?? "",
-    productImageUrl: candidate.ai_analysis?.product_image_url ?? image?.url ?? "",
-    productImageSourceUrl: candidate.ai_analysis?.product_image_source_url ?? image?.source_url ?? "",
-    productImageAttribution: candidate.ai_analysis?.product_image_attribution ?? image?.attribution ?? "",
-    productImageLicense: candidate.ai_analysis?.product_image_license ?? image?.license ?? "",
-    imageUsageConfirmed: candidate.ai_analysis?.product_image_usage_confirmed === true || image?.usage_confirmed === true,
+    images,
     dimensions: Object.fromEntries(dimensions.map(({ key }) => {
       const value = saved[key] ?? {};
       return [key, {
@@ -101,8 +107,9 @@ function safeHttpUrl(value: string) {
   }
 }
 
-export function CandidateReview({ user, onPublished }: { user: User | null; onPublished: () => void }) {
-  const [authorized,setAuthorized]=useState(false);
+export function CandidateReview({ user, role, onPublished }: { user: User | null; role?: string; onPublished: () => void }) {
+  const authorized = !!user && (role === "admin" || role === "analyst");
+  const canPublish = role === "admin";
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [companies, setCompanies] = useState<string[]>([]);
@@ -122,13 +129,6 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
   const [relevanceFilter, setRelevanceFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("pending");
   const [sourceFilter,setSourceFilter]=useState("");
-
-  useEffect(() => {
-    if (!supabase || !user) { setAuthorized(false); return; }
-    void supabase.from("market_radar_profiles").select("role,account_status")
-      .eq("user_id",user.id).maybeSingle()
-      .then(({ data }) => setAuthorized(Boolean(data && data.account_status==="active" && ["analyst","admin"].includes(data.role))));
-  }, [user?.id]);
 
   const load = async () => {
     if (!supabase || !authorized) return;
@@ -203,7 +203,7 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
       category: draft.category || null,
       classification: draft.classification,
       classification_reason: candidate.classification_reason,
-    }).eq("id", candidate.id);
+    }).eq("id", candidate.id).select("id").single();
     if (result.error) {
       setError(result.error.message);
     } else {
@@ -221,10 +221,14 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
       setError("Vyplňte dílčí skóre všech pěti kritérií hodnotou 0–100, nebo všechna pole skóre vymažte.");
       return false;
     }
-    if (draft.imageUsageConfirmed && (!safeHttpUrl(draft.productImageUrl) || !safeHttpUrl(draft.productImageSourceUrl) || !draft.productImageLicense.trim())) {
-      setError("Pro zobrazení obrázku potvrďte oprávnění a uveďte bezpečnou URL obrázku, jeho zdroj a licenci/oprávnění.");
+    if (draft.images.some(image => image.usage_confirmed && (!safeHttpUrl(image.url) || !safeHttpUrl(image.source_url) || !image.license.trim()))) {
+      setError("U každého schváleného obrázku uveďte platnou URL, konkrétní zdroj a licenci/oprávnění.");
       return false;
     }
+    const images = draft.images.filter(image => image.url.trim() || image.source_url.trim() || image.license.trim() || image.attribution.trim()).map(image => ({
+      ...image, url: image.url.trim(), source_url: image.source_url.trim(), attribution: image.attribution.trim(), license: image.license.trim(),
+    }));
+    const primary = images.find(image => image.usage_confirmed);
     if (!safeHttpUrl(draft.sourceUrl) || !draft.title.trim()) {
       setError("Před publikací je nutný název a konkrétní platná HTTP(S) URL původního zdroje.");
       return false;
@@ -235,7 +239,7 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
       url: safeHttpUrl(draft.sourceUrl),
       category: draft.category || null,
       classification: draft.classification,
-      relevance_score: score ?? candidate.relevance_score,
+      relevance_score: score,
       relevance_reason: draft.relevanceReason.trim() || null,
       ai_analysis: {
         ...oldAnalysis,
@@ -246,19 +250,13 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
         user_benefit: draft.userBenefit.trim(),
         tipsport_fit: draft.tipsportFit.trim(),
         responsible_gambling_impact: draft.responsibleImpact,
-        product_image_url: draft.productImageUrl.trim() || null,
-        product_image_source_url: draft.productImageSourceUrl.trim() || null,
-        product_image_attribution: draft.productImageAttribution.trim() || null,
-        product_image_license: draft.productImageLicense.trim() || null,
-        product_image_usage_confirmed: draft.imageUsageConfirmed,
-        product_images: draft.imageUsageConfirmed ? [{
-          url: draft.productImageUrl.trim(),
-          source_url: draft.productImageSourceUrl.trim(),
-          attribution: draft.productImageAttribution.trim() || null,
-          license: draft.productImageLicense.trim(),
-          usage_confirmed: true,
-        }] : [],
-        ...(score === null ? {} : {
+        product_image_url: primary?.url ?? null,
+        product_image_source_url: primary?.source_url ?? null,
+        product_image_attribution: primary?.attribution ?? null,
+        product_image_license: primary?.license ?? null,
+        product_image_usage_confirmed: Boolean(primary),
+        product_images: images,
+        ...(score === null ? { score: null, score_type: null, score_breakdown: null } : {
           score,
           score_type: "manual",
           score_breakdown: Object.fromEntries(dimensions.map(({ key }) => {
@@ -267,27 +265,31 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
           })),
         }),
       },
-    }).eq("id", candidate.id);
+    }).eq("id", candidate.id).select("id").single();
     if (result.error) {
       setError(result.error.message);
       return false;
     }
-    setNotice(score === null ? "Úpravy uloženy bez změny dosavadního skóre." : `Úpravy uloženy · relevance ${score}/100.`);
+    setNotice(score === null ? "Úpravy uloženy bez vyplněného skóre." : `Úpravy uloženy · relevance ${score}/100.`);
     await load();
     return true;
   };
 
   const toggleInteresting = async (candidate: Candidate) => {
     if (!supabase) return;
-    const result = await supabase.from("innovation_candidates").update({ is_interesting: !candidate.is_interesting }).eq("id", candidate.id);
+    const result = await supabase.from("innovation_candidates").update({ is_interesting: !candidate.is_interesting }).eq("id", candidate.id).select("id").single();
     if (result.error) setError(result.error.message);
     else await load();
   };
 
   const publish = async (candidate: Candidate) => {
-    if (!supabase) return;
+    if (!supabase || !canPublish) return;
+    const draft = drafts[candidate.id] ?? getDraft(candidate);
+    const approvedImages = draft.images.filter(image => image.usage_confirmed);
+    if (approvedImages.length && !window.confirm("Potvrzujete, že jste ověřili zdroj a oprávnění ke všem " + approvedImages.length + " schváleným obrázkům?")) return;
     setBusy(candidate.id);
     setError("");
+    if (!(await saveReview(candidate))) { setBusy(null); return; }
     const { error: publishError } = await supabase.rpc("publish_innovation_candidate", { candidate_id: candidate.id });
     if (publishError) setError(publishError.message);
     else {
@@ -351,7 +353,22 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
           <label className="form-field"><span>Dopad na zodpovědné hraní</span><select value={draft.responsibleImpact} onChange={(event)=>updateDraft(candidate,{responsibleImpact:event.target.value})}><option value="positive">Pozitivní</option><option value="neutral">Neutrální</option><option value="review_required">Vyžaduje posouzení</option><option value="negative">Rizikový dopad</option><option value="not_assessed">Neuposuzeno</option></select></label>
           <div className="candidate-review-grid"><label className="form-field"><span>Produktová kategorie</span><select value={draft.category} onChange={(event) => updateDraft(candidate, { category: event.target.value })}><option value="">Nezařazeno</option>{categories.map((name) => <option key={name}>{name}</option>)}</select></label><label className="form-field"><span>Klasifikace ověření</span><select value={draft.classification} onChange={(event) => updateDraft(candidate, { classification: event.target.value })}>{classifications.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label></div>
           <label className="form-field"><span>Důvod relevance / poznámka k ověření</span><textarea rows={2} value={draft.relevanceReason} onChange={(event) => updateDraft(candidate, { relevanceReason: event.target.value })} placeholder="Uveďte oporu ve zdroji nebo nejistotu." /></label>
-          <div className="candidate-review-grid"><label className="form-field"><span>Produktový obrázek (volitelné)</span><input type="url" placeholder="https://…" value={draft.productImageUrl} onChange={(event) => updateDraft(candidate, { productImageUrl: event.target.value })} /></label><label className="form-field"><span>Zdroj obrázku</span><input type="url" placeholder="Odkaz na stránku s obrázkem" value={draft.productImageSourceUrl} onChange={(event) => updateDraft(candidate, { productImageSourceUrl: event.target.value })} /></label><label className="form-field"><span>Autor / atribuce</span><input value={draft.productImageAttribution} onChange={(event) => updateDraft(candidate, { productImageAttribution: event.target.value })} /></label><label className="form-field"><span>Licence / oprávnění k použití</span><input value={draft.productImageLicense} onChange={(event) => updateDraft(candidate, { productImageLicense: event.target.value })} /></label></div><label className="candidate-permission"><input type="checkbox" checked={draft.imageUsageConfirmed} onChange={(event) => updateDraft(candidate, { imageUsageConfirmed: event.target.checked })} /> Mám ověřené oprávnění zobrazit tento obrázek.</label>
+          <h3 className="candidate-score-heading">Produktové obrázky a screenshoty</h3>
+          <p>Každý obrázek se zveřejní pouze s potvrzeným oprávněním a uvedeným zdrojem.</p>
+          {draft.images.map((image, index) => {
+            const change = (patch: Partial<DraftImage>) => updateDraft(candidate, {images: draft.images.map((row, i) => i === index ? {...row, ...patch} : row)});
+            return <div key={index} className="candidate-image-editor">
+              <div className="candidate-review-grid">
+                <label className="form-field"><span>URL obrázku</span><input type="url" value={image.url} onChange={event => change({url:event.target.value,usage_confirmed:false})}/></label>
+                <label className="form-field"><span>Zdroj obrázku</span><input type="url" value={image.source_url} onChange={event => change({source_url:event.target.value,usage_confirmed:false})}/></label>
+                <label className="form-field"><span>Autor / atribuce</span><input value={image.attribution} onChange={event => change({attribution:event.target.value,usage_confirmed:false})}/></label>
+                <label className="form-field"><span>Licence / oprávnění</span><input value={image.license} onChange={event => change({license:event.target.value,usage_confirmed:false})}/></label>
+              </div>
+              <label className="candidate-permission"><input type="checkbox" checked={image.usage_confirmed} onChange={event => change({usage_confirmed:event.target.checked})}/> Mám ověřené oprávnění zobrazit tento obrázek.</label>
+              <button className="btn-secondary compact-btn" onClick={()=>updateDraft(candidate,{images:draft.images.filter((_,i)=>i!==index)})}>Odebrat obrázek</button>
+            </div>;
+          })}
+          <button className="btn-secondary compact-btn" onClick={()=>updateDraft(candidate,{images:[...draft.images,emptyImage()]})}>+ Přidat obrázek</button>
           <h3 className="candidate-score-heading">Hodnocení relevance · vážené skóre {score === null ? "zatím nevyhodnoceno" : `${score}/100`}</h3>
           <div className="candidate-score-grid">{dimensions.map((dimension) => <label className="score-dimension" key={dimension.key}><span>{dimension.label} <b>{dimension.weight} %</b></span><input aria-label={`${dimension.label} skóre`} type="number" min="0" max="100" placeholder="—" value={draft.dimensions[dimension.key].score} onChange={(event) => updateDraft(candidate, { dimensions: { ...draft.dimensions, [dimension.key]: { ...draft.dimensions[dimension.key], score: event.target.value } } })} /><textarea aria-label={`${dimension.label} zdůvodnění`} rows={2} placeholder="Zdůvodnění" value={draft.dimensions[dimension.key].rationale} onChange={(event) => updateDraft(candidate, { dimensions: { ...draft.dimensions, [dimension.key]: { ...draft.dimensions[dimension.key], rationale: event.target.value } } })} /><input aria-label={`${dimension.label} nejistota`} placeholder="Nejistota (volitelné)" value={draft.dimensions[dimension.key].uncertainty} onChange={(event) => updateDraft(candidate, { dimensions: { ...draft.dimensions, [dimension.key]: { ...draft.dimensions[dimension.key], uncertainty: event.target.value } } })} /></label>)}</div>
           <p className="candidate-rg-note"><ShieldCheck size={14} /> Zodpovědné hraní se posuzuje samostatně, není součástí váženého skóre.</p>
@@ -361,7 +378,7 @@ export function CandidateReview({ user, onPublished }: { user: User | null; onPu
             {candidate.triage_status !== "rejected" && <button className="btn-secondary compact-btn" disabled={busy===candidate.id} onClick={()=>void setStatus(candidate,"rejected")}><X size={14}/>Zamítnout</button>}
             <button className="btn-secondary compact-btn" disabled={busy===candidate.id} onClick={()=>void setStatus(candidate,"deferred")}>Odložit</button>
             <button className="btn-secondary compact-btn" disabled={busy===candidate.id} onClick={()=>void setStatus(candidate,"duplicate")}>Označit duplicitu</button>
-            {candidate.triage_status === "accepted" && <button className="btn-primary compact-btn" disabled={busy===candidate.id || draft.classification==="unverified_candidate" || draft.classification==="irrelevant"} onClick={()=>void publish(candidate)}><ShieldCheck size={14}/>{busy===candidate.id?"Publikuji…":"Upravit a publikovat"}</button>}
+            {canPublish && candidate.triage_status === "accepted" && <button className="btn-primary compact-btn" disabled={busy===candidate.id || draft.classification==="unverified_candidate" || draft.classification==="irrelevant"} onClick={()=>void publish(candidate)}><ShieldCheck size={14}/>{busy===candidate.id?"Publikuji…":"Upravit a publikovat"}</button>}
           </div>
         </div>}
       </article>;

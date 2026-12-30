@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import { brand } from "./config/brand";
 import { CandidateReview } from "./CandidateReview";
-import { AuthScreen } from "./AuthScreen";
+import { AuthScreen, PendingAccount } from "./AuthScreen";
 import { UserManagement } from "./UserManagement";
 import { demoCompanies, demoInnovations } from "./data/demo";
 import { supabase } from "./lib/supabase";
@@ -84,9 +84,11 @@ function App() {
   const [dark, setDark] = useState(localStorage.getItem("radar-theme") === "dark");
   const [mobileNav, setMobileNav] = useState(false);
   const [selected, setSelected] = useState<Innovation | null>(null);
-  const [favorites, setFavorites] = useState<string[]>(readFavorites);
-  const [innovations, setInnovations] = useState<Innovation[]>(demoInnovations);
-  const [companies, setCompanies] = useState<Company[]>(demoCompanies);
+  const [favorites, setFavorites] = useState<string[]>(() => supabase ? [] : readFavorites());
+  const [innovations, setInnovations] = useState<Innovation[]>(supabase ? [] : demoInnovations);
+  const [companies, setCompanies] = useState<Company[]>(supabase ? [] : demoCompanies);
+  const [profileError,setProfileError]=useState("");
+  const [profileRevision,setProfileRevision]=useState(0);
   const [session, setSession] = useState<Session | null>(null);
   const [candidateCount, setCandidateCount] = useState(0);
   const [dataRevision, setDataRevision] = useState(0);
@@ -96,7 +98,7 @@ function App() {
   const [monitorStats, setMonitorStats] = useState<{ innovations: number; companies: number; sources: number; okSources: number; failedSources: number; startups: number; latestRun: { run_type: string; started_at: string; status: string; sources_checked: number; candidates_found: number; errors: number } | null } | null>(null);
   const [toast, setToast] = useState("");
   const [sourceSearch, setSourceSearch] = useState("");
-  const [profile, setProfile] = useState<{ role: "user"|"analyst"|"admin"; account_status: "pending"|"active"|"rejected"|"blocked"; first_name: string; last_name: string; email: string }|null>(null);
+  const [profile, setProfile] = useState<{ user_id: string; role: "user"|"analyst"|"admin"; account_status: "pending"|"active"|"rejected"|"blocked"; first_name: string; last_name: string; email: string }|null>(null);
   const [profileMenu, setProfileMenu] = useState(false);
   const [pendingUserCount,setPendingUserCount]=useState(0);
 
@@ -108,7 +110,7 @@ function App() {
     document.title = brand.name;
     document.documentElement.style.setProperty("--brand-accent", brand.accent);
   }, []);
-  useEffect(() => { localStorage.setItem("radar-favorites", JSON.stringify(favorites)); }, [favorites]);
+  useEffect(() => { if (!supabase) localStorage.setItem("radar-favorites", JSON.stringify(favorites)); else localStorage.removeItem("radar-favorites"); }, [favorites]);
   useEffect(() => {
     if (!supabase) return;
     void supabase.auth.getSession().then(({ data, error }) => {
@@ -121,37 +123,50 @@ function App() {
 
   useEffect(() => {
     if (!supabase) return;
-    if (!session?.user) {
-      setProfile(null);
-      setFavorites([]);
-      return;
-    }
-    void supabase.from("market_radar_profiles").select("role,account_status,first_name,last_name,email")
-      .eq("user_id",session.user.id).maybeSingle()
-      .then(({ data, error }) => {
-        if (error) console.error("Profile lookup failed:", error.message);
-        setProfile(data as typeof profile);
-      });
-  }, [session?.user?.id]);
+    let cancelled=false;
+    setProfileError("");
+    if (!session?.user) { setProfile(null); return; }
+    const uid=session.user.id;
+    const refresh=async()=>{
+      const {data,error}=await supabase!.from("market_radar_profiles")
+        .select("user_id,role,account_status,first_name,last_name,email").eq("user_id",uid).maybeSingle();
+      if(cancelled)return;
+      if(error||!data){setProfile(null);setProfileError(error?.message??"Profil nebyl nalezen.");}
+      else {setProfile(data as typeof profile);setProfileError("");}
+    };
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(),15000);
+    return ()=>{cancelled=true;window.clearInterval(timer);};
+  }, [session?.user?.id,profileRevision]);
+
+  const approved=!!session?.user && profile?.user_id===session.user.id && profile.account_status==="active";
+  useEffect(()=>{
+    if(!supabase)return;
+    if(!approved){setFavorites([]);setInnovations([]);setCompanies([]);setMonitorStats(null);setSelected(null);setDbReady(false);setPage("Přehled");setProfileMenu(false);}
+  },[approved,session?.user?.id]);
 
   useEffect(() => {
-    if (!supabase || !session?.user || profile?.account_status !== "active") return;
+    if (!supabase || !session?.user || !approved) return;
+    let cancelled=false;
     void supabase.from("favorites").select("innovation_id").eq("user_id",session.user.id)
       .then(({ data, error }) => {
+        if(cancelled)return;
         if (error) console.error("Favorites lookup failed:", error.message);
         else setFavorites((data ?? []).map((row) => row.innovation_id));
       });
-  }, [session?.user?.id, profile?.account_status]);
+    return ()=>{cancelled=true;};
+  }, [session?.user?.id, approved]);
 
   useEffect(()=>{
-    if(!supabase || profile?.role !== "admin") return;
+    if(!supabase || !approved || profile?.role !== "admin") {setPendingUserCount(0);return;}
     void supabase.from("market_radar_profiles").select("user_id",{count:"exact",head:true}).eq("account_status","pending")
       .then(({count,error})=>{if(error)console.error("Pending user count failed:",error.message);else setPendingUserCount(count??0);});
-  },[profile?.role,page,dataRevision]);
+  },[profile?.role,approved,page,dataRevision]);
 
   useEffect(() => {
+    let cancelled=false;
     const load = async () => {
-      if (!supabase) return;
+      if (!supabase || !approved) return;
       const age = period === "Posledních 30 dní" ? 30 : period === "Poslední 3 měsíce" ? 90 : period === "Poslední rok" ? 365 : 7;
       const since = period === "Vlastní období" ? null : new Date(Date.now() - age * 86_400_000).toISOString();
       let innovationQuery = supabase.from("innovations").select("*, companies(name,company_type,country,logo_url,logo_usage_confirmed), innovation_sources(sources(name,url),candidate_id), innovation_category_links(innovation_categories(name)),innovation_images(id,url,source_url,attribution,license,usage_confirmed,approval_status)", { count: "exact" }).eq("is_relevant", true).order("published_at", { ascending: false }).limit(100);
@@ -166,9 +181,11 @@ function App() {
         supabase.from("monitoring_runs").select("run_type,started_at,status,sources_checked,candidates_found,errors").order("started_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("innovation_categories").select("name,color").order("name"),
       ]);
+      if(cancelled)return;
       const errors = [innovationResult.error, companyResult.error, sourceResult.error, okSourceResult.error, failedResult.error, startupResult.error, runResult.error, categoryResult.error].filter(Boolean);
       if (errors.length) {
         console.error("Supabase dashboard query failed:", errors);
+        setDbReady(false);setInnovations([]);setCompanies([]);
         setDataError(errors.map((error) => error?.message).join("; "));
         return;
       }
@@ -179,7 +196,9 @@ function App() {
         const approvedImages = (item.innovation_images ?? [])
           .filter((image: any)=>image.approval_status==="approved" && image.usage_confirmed)
           .map((image: any)=>({url:image.url,source_url:image.source_url,attribution:image.attribution,license:image.license,usage_confirmed:true}));
-        const jsonImages = Array.isArray(item.product_images) ? item.product_images : [];
+        const directUrl = safeHttpUrl(item.source_url);
+        const directSources = directUrl ? [{name:"Původní článek / produkt",url:directUrl,published_at:item.published_at}] : [];
+        const supplementary = sourceRows.filter((row: {url:string})=>safeHttpUrl(row.url)!==directUrl);
         return {
           id: item.id, title: item.title, company: item.companies?.name ?? "Neznámá společnost",
           company_type: item.companies?.company_type ?? "Ostatní", category,
@@ -188,14 +207,14 @@ function App() {
           how_it_works: item.how_it_works, what_is_original: item.what_is_original, problem_solved: item.problem_solved, user_benefit: item.user_benefit,
           implementation_effort: item.implementation_effort, responsible_gambling_impact: item.responsible_gambling_impact,
           score_breakdown: item.score_breakdown ?? {}, score: item.score ?? null, verification_status: item.verification_status ?? "Kandidát",
-          source_url: item.source_url ?? sourceRows[0]?.url ?? "", source_name: sourceRows[0]?.name ?? "Původní článek",
-          sources: sourceRows,
-          product_image_url: item.product_image_url,
-          product_image_usage_confirmed: item.product_image_usage_confirmed === true,
+          source_url: directUrl, source_name: "Původní článek / produkt",
+          sources: [...directSources, ...supplementary.map((row: {name:string;url:string;published_at?:string})=>({...row,name:"Doplňkový zdroj: "+row.name}))],
+          product_image_url: approvedImages[0]?.url ?? null,
+          product_image_usage_confirmed: approvedImages.length>0,
           product_image_source_url: item.product_image_source_url,
           product_image_attribution: item.product_image_attribution,
           product_image_license: item.product_image_license,
-          product_images: [...approvedImages, ...jsonImages],
+          product_images: approvedImages,
           initials: (item.companies?.name ?? "??").slice(0, 2).toUpperCase(), color: "#65748b",
           logo_url: item.companies?.logo_url, logo_usage_confirmed: item.companies?.logo_usage_confirmed === true,
         };
@@ -214,10 +233,11 @@ function App() {
       setDbReady(true);
     };
     void load();
-  }, [period, dataRevision]);
+    return ()=>{cancelled=true;};
+  }, [period, dataRevision, approved, session?.user?.id]);
 
   useEffect(() => {
-    if (!supabase || !session || !["analyst", "admin"].includes(String(profile?.role))) {
+    if (!supabase || !session || !approved || !["analyst", "admin"].includes(String(profile?.role))) {
       setCandidateCount(0);
       return;
     }
@@ -226,7 +246,7 @@ function App() {
         if (error) console.error("Candidate count query failed:", error.message);
         else setCandidateCount(count ?? 0);
       });
-  }, [session, profile?.role, dataRevision]);
+  }, [session, profile?.role, approved, dataRevision]);
 
   const filtered = useMemo(() => innovations.filter((item) => {
     const matchesText = `${item.title} ${item.company} ${item.summary} ${item.category}`.toLowerCase().includes(search.toLowerCase());
@@ -254,16 +274,11 @@ function App() {
   if (supabase && !session) {
     return <AuthScreen onAuthenticated={() => void supabase?.auth.getSession().then(({ data }) => setSession(data.session))} />;
   }
-  if (supabase && session && !profile) {
-    return <main className="auth-page"><section className="auth-shell panel"><p>Načítám stav oprávnění…</p></section></main>;
+  if (supabase && session && (!profile || profile.user_id!==session.user.id)) {
+    return <main className="auth-page"><section className="auth-shell panel"><p>{profileError ? "Účet nelze načíst: "+profileError : "Načítám stav oprávnění…"}</p><button className="btn-secondary" onClick={()=>setProfileRevision(v=>v+1)}>Zkusit znovu</button><button className="btn-secondary" onClick={()=>void supabase?.auth.signOut()}>Odhlásit</button></section></main>;
   }
-  if (supabase && session && profile && profile.account_status !== "active") {
-    const statusText = profile.account_status === "pending"
-      ? "Vaše registrace byla přijata. Přístup do Market Radaru získáte po schválení administrátorem."
-      : profile.account_status === "blocked"
-        ? "Přístup k účtu byl zablokován. Obraťte se na administrátora."
-        : "Registrace byla zamítnuta.";
-    return <main className="auth-page"><section className="auth-shell panel"><div className="auth-brand"><Radar size={24}/><b>Market Radar</b></div><h1>{profile.account_status === "pending" ? "Čeká na schválení" : "Přístup omezen"}</h1><p>{statusText}</p><button className="btn-secondary" onClick={() => void supabase?.auth.signOut()}>Odhlásit</button></section></main>;
+  if (supabase && session && profile && profile.account_status!=="active") {
+    return <PendingAccount key={session.user.id} status={profile.account_status} onRefresh={()=>setProfileRevision(v=>v+1)}/>;
   }
 
   return (
@@ -286,8 +301,8 @@ function App() {
         <div className="content-area">
           {page === "Přehled" && <Dashboard innovations={innovations} companies={companies} dbReady={dbReady} dataError={dataError} stats={monitorStats} period={period} setPeriod={setPeriod} onPage={handlePage} onSelect={setSelected} onFavorite={toggleFavorite} favorites={favorites} onNotice={notice} categoryOptions={categoryCatalog} />}
           {["Produktové inovace", "Oblíbené", "Startupy", "Technologičtí dodavatelé", "Inspirace mimo obor", "Trendy"].includes(page) && <InnovationList title={page} items={filtered} category={activeCategory} setCategory={setActiveCategory} onSelect={setSelected} favorites={favorites} onFavorite={toggleFavorite} categoryOptions={categoryCatalog} demoMode={!dbReady} />}
-          {page === "Nově nalezené inovace – k ověření" && <CandidateReview user={session?.user ?? null} onPublished={() => setDataRevision((revision) => revision + 1)} />}
-          {page === "Správa uživatelů" && profile?.role === "admin" && <UserManagement />}
+          {page === "Nově nalezené inovace – k ověření" && <CandidateReview user={session?.user ?? null} role={profile?.role} onPublished={() => setDataRevision((revision) => revision + 1)} />}
+          {page === "Správa uživatelů" && profile?.role === "admin" && <UserManagement onChanged={()=>{setDataRevision(v=>v+1);setProfileRevision(v=>v+1);}} />}
           {page === "Konkurence" && <DirectoryPage title="Konkurence" subtitle="Sledované sázkové kanceláře a jejich mateřské skupiny." companies={companies.filter((c) => c.company_type === "Sázková kancelář")} />}
           {page === "Sledované zdroje" && <SourcesPage search={sourceSearch} setSearch={setSourceSearch} onNotice={notice} />}
           {page === "Týdenní reporty" && <ReportsPage onNotice={notice} />}
@@ -431,7 +446,7 @@ function InnovationModal({ item, onClose, onFavorite, isFavorite, onNotice, cate
     <div className="modal-section"><h3>Přínos pro uživatele</h3><p>{item.user_benefit || item.problem_solved || "Přínos pro uživatele zatím nebyl doložen."}</p></div>
     <div className="modal-section fit-section"><h3><Lightbulb size={15} /> Potenciální využití v Tipsportu</h3><p>{item.tipsport_fit || "Návrh využití zatím nebyl vyhodnocen."}</p></div>
     <div className="modal-section"><h3><Target size={14} /> Hodnocení relevance</h3>{item.score === null ? <p>Zatím nevyhodnoceno. Skóre se nevymýšlí.</p> : <><p><b>{item.score}/100</b> · vážené hodnocení podle nastavených kritérií.</p><div className="score-breakdown">{Object.entries(item.score_breakdown ?? {}).map(([key, result]) => <div key={key}><b>{scoreLabels[key] ?? key}</b><span>{result.score == null ? "Bez dílčího skóre" : `${result.score}/100`}</span><p>{result.rationale || "Zdůvodnění nebylo zadáno."}</p>{result.uncertainty && <small>Nejistota: {result.uncertainty}</small>}</div>)}</div></>}<p>Dopad na zodpovědné hraní: <b>{item.responsible_gambling_impact ?? "Zatím neposouzen"}</b> (samostatné kritérium).</p></div>
-    <div className="modal-section"><h3>Zdroje a ověření</h3><p>Ověřené údaje vycházejí pouze z uvedených zdrojů. Analytické závěry mohou obsahovat nejistotu; datum publikace: {item.published_at ? formatDate(item.published_at) : "neuvedeno"}.</p>{(item.sources?.length ? item.sources : item.source_url ? [{ name: item.source_name, url: item.source_url, published_at: item.published_at }] : []).map((source) => safeHttpUrl(source.url) && <a className="source-link" key={source.url} href={safeHttpUrl(source.url)} target="_blank" rel="noreferrer">{source.name} · {source.published_at ? formatDate(source.published_at) : "datum neuvedeno"} <ExternalLink size={13} /></a>)}{!safeHttpUrl(item.source_url) && !item.sources?.length && <p>Konkrétní původní článek nebyl doložen.</p>}</div>
+    <div className="modal-section"><h3>Zdroje a ověření</h3><p>Ověřené údaje vycházejí pouze z uvedených zdrojů. Analytické závěry mohou obsahovat nejistotu; datum publikace: {item.published_at ? formatDate(item.published_at) : "neuvedeno"}.</p>{(item.sources?.length ? item.sources : item.source_url ? [{ name: item.source_name, url: item.source_url, published_at: item.published_at }] : []).map((source) => safeHttpUrl(source.url) && <a className="source-link" key={source.url} href={safeHttpUrl(source.url)} target="_blank" rel="noreferrer">{source.name} · {source.published_at ? formatDate(source.published_at) : "datum neuvedeno"} <ExternalLink size={13} /></a>)}{!safeHttpUrl(item.source_url) && <p>Konkrétní původní článek nebyl doložen.</p>}</div>
     <div className="modal-actions"><button className="btn-secondary" onClick={() => onFavorite(item.id)}><Heart size={15} fill={isFavorite ? "currentColor" : "none"} /> {isFavorite ? "Uloženo" : "Uložit do oblíbených"}</button><button className="btn-secondary" onClick={() => onNotice("Interní poznámky budou dostupné v navazující části aplikace.")}>Přidat poznámku</button></div></section></div>;
 }
 

@@ -510,3 +510,5 @@ h1 { color: var(--text); font: 800 26px/1.25 "Manrope", sans-serif; letter-spaci
   .panel, .innovation-card { break-inside: avoid; box-shadow: none; }
   body, .app-shell { background: white; }
 }
+
+.candidate-image-editor { border: 1px solid var(--border, #d7dbe0); padding: 12px; border-radius: 8px; margin: 8px 0; }

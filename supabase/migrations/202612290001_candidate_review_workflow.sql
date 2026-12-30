@@ -1,3 +1,5 @@
+begin;
+
 alter table public.innovation_candidates
   add column if not exists relevance_score integer,
   add column if not exists relevance_reason text,
@@ -75,7 +77,7 @@ declare
   new_innovation_id uuid;
   score_value integer;
 begin
-  if auth.uid() is null or auth.jwt() -> 'app_metadata' ->> 'role' not in ('analyst', 'admin') then
+  if auth.uid() is null or coalesce(auth.jwt() -> 'app_metadata' ->> 'role','none') <> 'admin' then
     raise exception 'Oprávnění analytika nebo administrátora je vyžadováno.';
   end if;
 
@@ -178,3 +180,5 @@ $$;
 
 revoke all on function public.publish_innovation_candidate(uuid) from public, anon;
 grant execute on function public.publish_innovation_candidate(uuid) to authenticated;
+
+commit;
