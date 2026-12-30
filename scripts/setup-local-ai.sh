@@ -12,7 +12,7 @@ if ! printf '%s  %s\n' "$HASH" "$MODEL" | sha256sum --check --status; then
   printf '%s  %s\n' "$HASH" "$MODEL.part" | sha256sum --check
   mv "$MODEL.part" "$MODEL"
 fi
-CLI="$AI_DIR/llama-cli"
+CLI="$AI_DIR/llama-completion"
 GRAMMAR="$AI_DIR/json.gbnf"
 if [[ ! -x "$CLI" || ! -s "$GRAMMAR" ]]; then
   BUILD_DIR="$(mktemp -d)"
@@ -21,8 +21,8 @@ if [[ ! -x "$CLI" || ! -s "$GRAMMAR" ]]; then
   test "$(git -C "$BUILD_DIR/llama" rev-parse HEAD)" = "07ff000551fffd99a4d481c1dc5b05abdbce7fb4"
   cmake -S "$BUILD_DIR/llama" -B "$BUILD_DIR/build" -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF
-  cmake --build "$BUILD_DIR/build" --config Release --target llama-cli -j 2
-  install -m 755 "$BUILD_DIR/build/bin/llama-cli" "$CLI"
+    cmake --build "$BUILD_DIR/build" --config Release --target llama-completion -j 2
+  install -m 755 "$BUILD_DIR/build/bin/llama-completion" "$CLI"
   cp "$BUILD_DIR/llama/grammars/json.gbnf" "$GRAMMAR"
 fi
 "$CLI" --version
