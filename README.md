@@ -47,6 +47,7 @@ SQL je v `supabase/migrations/202612280001_initial_schema.sql`. Vytváří katal
 
 1. `202612290001_candidate_review_workflow.sql`
 2. `202612300001_roles_profiles_favorites.sql`
+3. `202612300002_local_ai_publication.sql` (pilot lokální AI)
 
 V Supabase otevřete správný projekt → **SQL Editor → New query**. Pro každou migraci zkopírujte celý soubor z `supabase/migrations/`, spusťte tlačítkem **Run** jednou a zkontrolujte výsledek. Každý skript je transakční; při chybě zastavte postup. Pokud už byla některá starší podoba těchto migrací spuštěna, **nepřepisujte ji ani nespouštějte tyto skripty naslepo**: vyžádejte si přírůstkovou migraci podle aktuálního stavu. Doporučujeme nejprve ověřit migrace na oddělené testovací databázi, připravit zálohu a omezit změny na údržbové okno (dosavadní veřejná aplikace po zpřísnění RLS ztratí přístup k datům).
 
@@ -98,14 +99,14 @@ Bez SMTP není implementované samoobslužné obnovení zapomenutého hesla. Už
 
 ### Kontrola a publikace kandidátů
 
-Analytik i administrátor mohou upravit kandidáta a ověřit jeho klasifikaci. Pouze aktivní administrátor může publikovat schválenou inovaci. Publikační funkce ověří aktuální roli, stav kandidáta, konkrétní HTTP(S) odkaz a schválené obrázky; zápis a označení publikace proběhnou atomicky. Více obrázků lze evidovat samostatně, ale zveřejní se jen s doloženým oprávněním, zdrojem a licencí. Automatický sběr nepublikuje kandidáty. Před nasazením vyzkoušejte účty s rolí user/analyst/admin, čekající a blokovaný stav a oddělení oblíbených položek na testovací databázi. Integrační SQL testy v `supabase/tests/` jsou určené výhradně pro izolovaný testovací PostgreSQL, nikoli produkční Supabase.
+Analytik i administrátor mohou upravit kandidáta a ověřit jeho klasifikaci. Aktivní administrátor může publikovat ručně schválenou výjimku. Lokální model publikuje automaticky přes samostatnou funkci dostupnou pouze serverovému service_role, pokud projde kontrolami. Publikační funkce ověří aktuální roli, stav kandidáta, konkrétní HTTP(S) odkaz a schválené obrázky; zápis a označení publikace proběhnou atomicky. Více obrázků lze evidovat samostatně, ale zveřejní se jen s doloženým oprávněním, zdrojem a licencí. Sběr vytváří kandidáty; navazující lokální AI automaticky publikuje dostatečně doložené novinky. Před nasazením vyzkoušejte účty s rolí user/analyst/admin, čekající a blokovaný stav a oddělení oblíbených položek na testovací databázi. Integrační SQL testy v `supabase/tests/` jsou určené výhradně pro izolovaný testovací PostgreSQL, nikoli produkční Supabase.
 
 ### Připojení aplikace a uložení klíčů
 
 1. V Supabase Dashboard otevřete **Project Settings → API** (v některých verzích rozhraní **Project Settings → API Keys**). Zkopírujte **Project URL** a veřejný **anon/publishable key**. Veřejný klíč je určený pro klientskou aplikaci; přístup k datům omezuje RLS.
 2. V lokální kopii projektu vytvořte `.env` z `.env.example` a vyplňte `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY`. Soubor `.env` neposílejte do Gitu.
 3. Ve stejném nastavení Supabase zobrazte serverový klíč **service_role/secret** pouze pro uložení jako tajemství. Nikdy jej nevkládejte do `.env` proměnných začínajících `VITE_`, do frontendového kódu ani do veřejného repozitáře.
-4. V GitHub repozitáři otevřete **Settings → Secrets and variables → Actions**. Přes **New repository secret** přidejte `SUPABASE_URL` a `SUPABASE_SERVICE_ROLE_KEY`. Přes **Variables → New repository variable** přidejte `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY`. Volitelné klíče pro vyhledávání a AI nastavte pouze tehdy, pokud dané služby máte nakonfigurované.
+4. V GitHub repozitáři otevřete **Settings → Secrets and variables → Actions**. Přes **New repository secret** přidejte `SUPABASE_URL` a `SUPABASE_SERVICE_ROLE_KEY`. Přes **Variables → New repository variable** přidejte `VITE_SUPABASE_URL` a `VITE_SUPABASE_ANON_KEY`. Žádné další klíče pro AI ani vyhledávání nejsou potřeba.
 5. V GitHub repozitáři otevřete **Settings → Pages → Build and deployment** a jako zdroj zvolte **GitHub Actions**. Workflow `Deploy Application` sestaví a publikuje web při pushi do `main` nebo po ručním spuštění.
 
 Po nasazení lze v administraci zdrojů nastavit ověřeným záznamům `permitted=true` a `is_active=true`. Před aktivací konkrétního webu zkontrolujte jeho podmínky, veřejný způsob přístupu a `robots.txt`. Počáteční seznam obsahuje URL poskytnuté či odvozené pro katalog; aplikace netvrdí, že byly všechny ověřeny nebo že podporují RSS. Konfigurace přes SQL Editor nijak nevyžaduje ani neprovádí odstranění existující databáze.
@@ -120,8 +121,6 @@ V **Settings → Secrets and variables → Actions** vytvořte:
 |---|---|
 | `SUPABASE_URL` | URL Supabase pro serverové workflow |
 | `SUPABASE_SERVICE_ROLE_KEY` | Serverové workflow; nikdy nepatří do Vite proměnných |
-| `SEARCH_API_KEY` | Nepovinný klíč veřejného vyhledávacího API |
-| `AI_API_KEY` | Nepovinný klíč API kompatibilního s OpenAI Chat Completions |
 
 **Variables**
 
@@ -129,36 +128,40 @@ V **Settings → Secrets and variables → Actions** vytvořte:
 |---|---|
 | `VITE_SUPABASE_URL` | Veřejné URL Supabase pro dashboard |
 | `VITE_SUPABASE_ANON_KEY` | Veřejný anon/publishable klíč (RLS je povinné) |
-| `SEARCH_API_URL` | Volitelný endpoint vyhledávacího API podporující `q` a `count` a odpověď `webPages.value` nebo `results` |
-| `SEARCH_API_KEY_HEADER` | Volitelná hlavička API klíče, výchozí `Ocp-Apim-Subscription-Key` |
-| `AI_API_URL` | Volitelný endpoint Chat Completions |
-| `AI_MODEL` | Název modelu podporujícího JSON výstup |
+| `MARKET_RADAR_LOCAL_AI_ENABLED` | `true` až po úspěšném testu; jinak pouze ručně spuštěný model |
+| `MARKET_RADAR_AI_BATCH` | Počet položek (výchozí 5, maximálně 20) |
 | `MONITOR_USER_AGENT` | Identifikovatelný User-Agent s kontaktním/organizačním odkazem |
 
-Vyhledávání a AI jsou volitelné. Bez nich sběrač pouze hledá veřejně dostupné RSS/Atom kanály a základní klasifikátor nechá položky jako neověřené kandidáty. API klíče nikdy nezapisujte do repozitáře ani do `VITE_*` proměnných.
+Lokální Qwen3 4B běží přímo v GitHub Actions pomocí llama.cpp, bez externí inference API. Model (cca 2,5 GB) se stahuje jako veřejný soubor a ověřuje SHA-256; build i model jsou v cache. GitHub Actions spotřebovává výpočetní minuty. Klíče nikdy nezapisujte do repozitáře ani do `VITE_*` proměnných.
 
 ## 5. GitHub Actions
 
 Workflowy jsou v `.github/workflows/` a všechny podporují ruční spuštění přes `workflow_dispatch`:
 
 - **Daily Source Collection** — každý den; kontroluje povolené zdroje denní frekvence.
-- **Weekly Innovation Candidate Collection** — pondělí; týdenní/měsíční zdroje a nepovinné vyhledávací API.
-- **AI Innovation Analysis** — denně; volitelná AI analýza, bez API zůstává základní klasifikace.
+- **Weekly Innovation Candidate Collection** — pondělí; týdenní/měsíční RSS zdroje bez vyhledávacího API.
+- **AI Innovation Analysis** — navazuje na dokončený sběr z větve main, pouze když je MARKET_RADAR_LOCAL_AI_ENABLED=true; první test se spouští ručně.
 - **Weekly Report Generation** — pondělí v 7:00 `Europe/Prague`; dva UTC triggery pokrývají letní/zimní čas, běží pouze lokálně odpovídající trigger. Report je idempotentní podle týdenního období.
 - **Source Health Check** — úterý; kontrola dostupnosti aktivních, povolených zdrojů.
 - **Deploy Application** — sestavení a publikace na GitHub Pages při pushi do `main` nebo ručně.
 
-Sběr načítá jen zdroje označené `is_active=true` **a** `permitted=true`, respektuje `robots.txt`, omezuje počet opakování a velikost odpovědi a pro HTML stránky hledá pouze RSS/Atom autodiscovery. Bez nalezeného feedu nescrapuje celý web. CAPTCHA, přihlášení ani geografické blokace neobchází. Vyhledávací API je samostatná volitelná integrace; ověřte jeho licenci a kvóty.
+Sběr načítá jen zdroje označené `is_active=true` **a** `permitted=true`, respektuje `robots.txt`, omezuje počet opakování a velikost odpovědi a pro HTML stránky hledá pouze RSS/Atom autodiscovery. Bez nalezeného feedu nescrapuje celý web. CAPTCHA, přihlášení ani geografické blokace neobchází. Ukládá maximálně 700 znaků z RSS popisu, pouze u předem povolených zdrojů. V pilotu neobchází chybějící feed; stránky bez feedu zůstanou bez sběru. Povolujte pouze zdroje, jejichž podmínky umožňují i toto použití.
 
-## 6. První monitoring
+## 6. Bezpečný pilot lokální AI
 
-1. Nejprve ověřte konkrétní URL, její feed/API, podmínky použití a `robots.txt`.
-2. V Supabase nastavte schválené řádky `sources.permitted=true` a `sources.is_active=true` (ostatní ponechte vypnuté).
-3. V GitHubu otevřete **Actions → Daily Source Collection → Run workflow**.
-4. Zkontrolujte výstup běhu, tabulky `monitoring_runs`, `source_checks` a `innovation_candidates`.
-5. Základní klasifikace pouze vytváří neověřené kandidáty. Před publikací do `innovations` je nutné doložit zdroj a ověřit, že text skutečně popisuje novinku.
+Na existujícím Market Radaru nespouštějte znovu staré migrace. V Supabase SQL Editoru spusťte **pouze novou migraci** `202612300002_local_ai_publication.sql`. Nemění účty, RLS ani oblíbené položky. Poté aktualizujte soubory v nové větvi, spusťte validation workflow a až po úspěchu sloučte do main.
 
-Sběrač nevytváří potvrzené inovace automaticky. AI analýza je také pouze podklad pro ověření, nikoliv zdroj pravdy. URL/content hash deduplikují stejné kandidáty; propojení několika článků pod jednu inovaci je datovým modelem připravené přes `innovation_sources`, ale automatické sémantické slučování vyžaduje lidské potvrzení.
+1. V GitHubu otevřete **Actions → AI Innovation Analysis → Run workflow**, branch main, mode **smoke**, batch 5. Syntetický test vůbec nepoužívá databázi, nepotřebuje AI klíče a nic nepublikuje. První běh stáhne cca 2,5 GB modelu a sestaví CPU runtime; může trvat déle.
+2. Zatím nechte proměnnou `MARKET_RADAR_LOCAL_AI_ENABLED` nenastavenou nebo false. Po úspěšném smoke testu ověřte podmínky konkrétního RSS, přístup a robots.txt. Povolte jeden až dva ověřené zdroje (`sources.permitted=true` a `is_active=true` pouze u příslušných řádků).
+3. Spusťte **Daily Source Collection**; zkontrolujte `monitoring_runs`, `source_checks` a `innovation_candidates`.
+4. Spusťte AI workflow v režimu **preview**. Načte kandidáty, ukáže počet návrhů, skóre a důvody výjimek, ale do databáze nezapisuje. Ověřte skutečné výsledky.
+5. Pak spusťte **publish**: míří na frontu skutečných kandidátů. Po úspěšném ověření nastavte v Actions Repository variables `MARKET_RADAR_LOCAL_AI_ENABLED=true`. Následující dokončený sběr automaticky vyvolá AI. Běžný limit je 5 na běh (lze zvýšit po měření výkonu).
+
+Pilot vyžaduje konkrétní odkaz, aktuální datum zdroje (30 dní), přesný úryvek dokládající novinku, společnost v katalogu, známou kategorii, úspěšně zdůvodněných všech pět dílčích skóre, vážené skóre alespoň 60/100 a neutrální nebo pozitivní dopad na zodpovědné hraní. Všechny výsledky jsou návrhem AI, nikoli nezávislým lidským ověřením. Nedostatečné, nerelevantní či neznámé položky jsou zachovány jako výjimky a lze je ručně upravit. Chyba modelu zůstává ve frontě k opakování. Přímý odkaz pochází pouze z feedu, nikdy z vygenerovaného textu. URL/content hash odstraňují přesné duplikáty; sémantické slučování různých článků není zatím implementováno.
+
+Model nesmí rozhodovat o licenci obrázku. Sběr uloží pouze nalezené URL obrázků z RSS media/enclosure. Při automatické publikaci lze připojit jen konkrétní obrázek, pro který je v tabulce `market_radar_image_permissions` evidováno skutečné oprávnění (přesná URL obrázku, konkrétní URL článku, autor/atribuce a licence nebo písemné oprávnění). Bez takového záznamu se zobrazí neutrální placeholder. Po publikaci lze obrázek řešit samostatným administračním postupem; automatické procházení obrázků na webech a jejich licencí není součástí tohoto pilotu. Správce může publikovanou inovaci skrýt bez smazání uložených dat a oblíbených.
+
+Infrastruktura: [llama.cpp b8480](https://github.com/ggml-org/llama.cpp/releases/tag/b8480), [Qwen3-4B-Instruct-2507 GGUF (Unsloth)](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF), Apache-2.0. Jde o stažení souborů, ne vzdálenou AI analýzu.
 
 ## 7. Nasazení
 
@@ -184,7 +187,7 @@ Upravte `src/config/brand.ts` (`name`, `shortName`, `logo`, `accent`, `organizat
 
 Nové společnosti přidejte do `public.companies` s typem, oficiálním webem a známými trhy. Nové zdroje přidejte do `public.sources` s `frequency`, typem a způsobem sběru. Před povolením ověřte každou URL samostatně. U nadnárodních značek zakládejte samostatné zdroje pro lokální weby/trhy, pokud jejich dostupnost a podmínky dovolují automatický přístup. Nikdy nezaměňujte HTTP chybu se závěrem, že společnost nic nevydala.
 
-Výchozí skóre 0–100 vychází z vah relevance 30 %, originality 25 %, přínosu pro uživatele 20 %, využitelnosti 15 % a technické realizovatelnosti 10 %. Dopad zodpovědného hraní je samostatná podmínka vhodnosti. Číselné váhy jsou v `settings.score_weights`; workflow aktuálně ukládá AI skóre pouze jako analytický podklad a samo nevytváří publikovanou inovaci.
+Výchozí skóre 0–100 vychází z vah relevance 30 %, originality 25 %, přínosu pro uživatele 20 %, využitelnosti 15 % a technické realizovatelnosti 10 %. Dopad zodpovědného hraní je samostatná podmínka vhodnosti. Číselné váhy jsou v `settings.score_weights`; lokální AI přepočítává vážené skóre i na databázové straně. Pilot má pevný práh 60 bodů a uvedené výchozí váhy.
 
 ## Bezpečnost a oprávnění
 

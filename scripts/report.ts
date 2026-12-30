@@ -32,13 +32,17 @@ async function main() {
   const from = localMidnightAsUtc(weekStart);
   const to = localMidnightAsUtc(weekEnd);
   const [innovations, candidateCount, checks, companies] = await Promise.all([
-    db.from("innovations").select("id,title,summary,company_id,category,score,verification_status,responsible_gambling_impact,published_at,tipsport_fit").gte("published_at", from).lt("published_at", to).eq("is_relevant", true).in("verification_status", ["confirmed_launch", "announced_future", "existing_feature"]).order("score", { ascending: false }).limit(10),
+    db.from("innovations").select("id,title,summary,company_id,innovation_category_links(innovation_categories(name)),score,verification_status,responsible_gambling_impact,published_at,tipsport_fit").gte("published_at", from).lt("published_at", to).eq("is_relevant", true).in("verification_status", ["confirmed_launch", "announced_future", "existing_feature"]).in("responsible_gambling_impact", ["positive","neutral"]).not("score","is",null).order("score", { ascending: false, nullsFirst: false }).limit(10),
     db.from("innovation_candidates").select("id", { count: "exact", head: true }).gte("discovered_at", from).lt("discovered_at", to),
     db.from("source_checks").select("id,status").gte("checked_at", from).lt("checked_at", to),
     db.from("companies").select("id", { count: "exact", head: true }).eq("is_active", true),
   ]);
   for (const result of [innovations, candidateCount, checks, companies]) if (result.error) throw result.error;
-  const selected = innovations.data ?? [];
+  const selected = (innovations.data ?? []).map(item => {
+    const links = item.innovation_category_links as unknown as Array<{ innovation_categories: { name: string } | { name: string }[] | null }>;
+    const category = links?.[0]?.innovation_categories;
+    return { ...item, category: (Array.isArray(category) ? category[0]?.name : category?.name) ?? "Nezařazeno" };
+  });
   const sourceChecks = checks.data ?? [];
   const companyIds = [...new Set(selected.map((item) => item.company_id).filter(Boolean))] as string[];
   const companyRows = companyIds.length ? await db.from("companies").select("id,name").in("id", companyIds) : { data: [], error: null };

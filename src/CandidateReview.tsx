@@ -306,7 +306,7 @@ export function CandidateReview({ user, role, onPublished }: { user: User | null
   if (!authorized) return <div className="page-enter"><div className="page-heading compact"><div><div className="eyebrow"><span className="eyebrow-dot" /> KONTROLA SIGNÁLŮ</div><h1>Nově nalezené inovace – k ověření</h1></div></div><div className="demo-banner"><LockKeyhole size={17} /> Účet {user.email ?? ""} nemá schválenou roli analytika nebo administrátora.</div></div>;
 
   return <div className="page-enter">
-    <div className="page-heading compact"><div><div className="eyebrow"><span className="eyebrow-dot" /> KONTROLA SIGNÁLŮ</div><h1>Nově nalezené inovace – k ověření</h1><p className="page-subtitle">Neověřené výsledky monitoringu. Publikace vyžaduje kontrolu zdroje, klasifikaci a schválení.</p></div><span className="soft-badge">{pendingCount} čeká na kontrolu</span></div>
+    <div className="page-heading compact"><div><div className="eyebrow"><span className="eyebrow-dot" /> KONTROLA SIGNÁLŮ</div><h1>Kontrola výjimek</h1><p className="page-subtitle">Nové signály čekající na AI a případy, které AI nemůže bezpečně publikovat. Výjimky lze ručně upravit, odložit nebo schválit.</p></div><span className="soft-badge">{pendingCount} čeká na kontrolu</span></div>
     <div className="candidate-filter panel">
       <label>Společnost<select value={companyFilter} onChange={(event) => setCompanyFilter(event.target.value)}><option value="">Všechny</option>{companies.map((name) => <option key={name}>{name}</option>)}</select></label>
       <label>Kategorie<select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="">Všechny</option>{categories.map((name) => <option key={name}>{name}</option>)}</select></label>

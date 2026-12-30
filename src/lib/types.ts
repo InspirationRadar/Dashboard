@@ -13,6 +13,7 @@ export type Innovation = {
   tipsport_fit: string;
   score: number | null;
   verification_status: string;
+  publication_method?: "manual" | "local_ai";
   source_url: string;
   source_name: string;
   initials: string;
