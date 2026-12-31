@@ -45,10 +45,14 @@ async function addCandidates(source: SourceRow, entries: ReturnType<typeof parse
       published_at: entry.publishedAt,
       category,
       classification: "unverified_candidate",
-      classification_reason: category ? `Základní jazykové třídění: ${category}; čeká na ověření.` : "Shoda s obecným produktovým slovníkem; čeká na ověření.",
+      classification_reason: category ? `Základní jazykové třídění: ${category}; čeká na automatické zpracování.` : "Shoda s obecným produktovým slovníkem; čeká na automatické zpracování.",
     });
     if (result.error && result.error.code !== "23505") throw result.error;
     if (!result.error) count += 1;
+    if(entry.imagePermissions.length){
+      const recorded=await db.from("market_radar_image_permissions").upsert(entry.imagePermissions,{onConflict:"image_url,source_url",ignoreDuplicates:true});
+      if(recorded.error) console.warn("Nepodařilo se uložit explicitní oprávnění k obrázku:",recorded.error.message);
+    }
   }
   return count;
 }

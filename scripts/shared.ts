@@ -165,7 +165,7 @@ export function parseFeed(xml: string, feedUrl: string) {
   const entries = xml.match(/<(?:item|entry)\b[\s\S]*?<\/(?:item|entry)>/gi) ?? [];
   return entries.map((entry) => {
     const value = (tag: string) => entry.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"))?.[1]?.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").trim() ?? "";
-    const href = entry.match(/<link\b[^>]*href=["']([^"']+)["'][^>]*>/i)?.[1];
+    const href = [...entry.matchAll(/<link\b[^>]*>/gi)].map(([tag])=>tag).find(tag=>! /\brel=["'](?:enclosure|self|related|via)["']/i.test(tag))?.match(/\bhref=["']([^"']+)["']/i)?.[1];
     const plain = (input: string) => input.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16))).replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code))).replace(/\s+/g, " ").trim();
     const rawLink = href ?? value("link");
     let url = "";
@@ -176,17 +176,40 @@ export function parseFeed(xml: string, feedUrl: string) {
     const date = value("pubDate") || value("published") || value("updated") || value("dc:date");
     const publishedAt = date && !Number.isNaN(Date.parse(plain(date))) ? new Date(plain(date)).toISOString() : null;
     const imageUrls: string[] = [];
-    for (const [tag] of entry.matchAll(/<(?:media:thumbnail|media:content|enclosure)\b[^>]*>/gi)) {
-      if (/^<enclosure\b/i.test(tag) && !/type=["']image\//i.test(tag)) continue;
-      if (/^<media:content\b/i.test(tag) && !/(?:medium=["']image["']|type=["']image\/)/i.test(tag)) continue;
-      const raw = tag.match(/\burl=["']([^"']+)["']/i)?.[1];
-      if (!raw) continue;
+    const imagePermissions: Array<{image_url:string;source_url:string;attribution:string;license:string}> = [];
+    const imageUrl = (raw:string) => {
       try {
-        const image = new URL(plain(raw), feedUrl);
-        if (image.protocol === "https:" && !image.username && !image.password && !imageUrls.includes(image.toString())) imageUrls.push(image.toString());
-      } catch { /* malformed media metadata */ }
+        const image=new URL(plain(raw),url || feedUrl);
+        return image.protocol==="https:" && !image.username && !image.password ? image.toString() : "";
+      } catch { return ""; }
+    };
+    const remember=(raw:string)=>{const u=imageUrl(raw);if(u&&!imageUrls.includes(u))imageUrls.push(u);return u;};
+    for (const [tag] of entry.matchAll(/<(?:media:thumbnail|media:content|enclosure|link)\b[^>]*>/gi)) {
+      if (/^<(?:enclosure|link)\b/i.test(tag) && !/type=["']image\//i.test(tag)) continue;
+      if (/^<link\b/i.test(tag) && !/rel=["']enclosure["']/i.test(tag)) continue;
+      if (/^<media:content\b/i.test(tag) && !/(?:medium=["']image["']|type=["']image\/)/i.test(tag)) continue;
+      const raw=tag.match(/\b(?:url|href)=["']([^"']+)["']/i)?.[1];
+      if(raw)remember(raw);
     }
-    return { title: plain(value("title")) || "Bez názvu", url, content: content.slice(0, 700), publishedAt, imageUrls: imageUrls.slice(0,4) };
+    // Images in RSS/Atom article HTML are discovery hints, not permission to embed them.
+    const html=[value("description"),value("content:encoded"),value("content"),value("summary")].join(" ")
+      .replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"');
+    for (const [tag] of html.matchAll(/<img\b[^>]*>/gi)) {
+      const raw=tag.match(/\bsrc=["']([^"']+)["']/i)?.[1];
+      if(raw)remember(raw);
+    }
+    // An explicit license scoped to a specific media:content image is accepted only with
+    // named credit and a CC BY or CC0 URL. Feed/article-level metadata is not sufficient.
+    for(const [,attrs,body] of entry.matchAll(/<media:content\b([^>]*?)(?<!\/)>([\s\S]*?)<\/media:content>/gi)){
+      if(!/(?:medium=["']image["']|type=["']image\/)/i.test(attrs))continue;
+      const raw=attrs.match(/\burl=["']([^"']+)["']/i)?.[1];
+      const license=body.match(/<media:license\b[^>]*href=["']([^"']+)["']/i)?.[1];
+      const credit=plain(body.match(/<media:credit\b[^>]*>([\s\S]*?)<\/media:credit>/i)?.[1]??"");
+      if(!raw||!license||!credit||!/^https:\/\/creativecommons\.org\/(?:licenses\/by\/(?:2\.0|2\.5|3\.0|4\.0)|publicdomain\/zero\/1\.0)\/?$/i.test(license))continue;
+      const u=remember(raw);
+      if(u && url)imagePermissions.push({image_url:u,source_url:url,attribution:credit.slice(0,200),license});
+    }
+    return { title: plain(value("title")) || "Bez názvu", url, content: content.slice(0, 700), publishedAt, imageUrls: imageUrls.slice(0,8), imagePermissions: imagePermissions.slice(0,4) };
   }).filter((entry) => /^https?:\/\//i.test(entry.url));
 }
 

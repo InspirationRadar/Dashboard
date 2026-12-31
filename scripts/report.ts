@@ -32,7 +32,7 @@ async function main() {
   const from = localMidnightAsUtc(weekStart);
   const to = localMidnightAsUtc(weekEnd);
   const [innovations, candidateCount, checks, companies] = await Promise.all([
-    db.from("innovations").select("id,title,summary,company_id,innovation_category_links(innovation_categories(name)),score,verification_status,responsible_gambling_impact,published_at,tipsport_fit").gte("published_at", from).lt("published_at", to).eq("is_relevant", true).in("verification_status", ["confirmed_launch", "announced_future", "existing_feature"]).in("responsible_gambling_impact", ["positive","neutral"]).not("score","is",null).order("score", { ascending: false, nullsFirst: false }).limit(10),
+    db.from("innovations").select("id,title,summary,company_id,innovation_category_links(innovation_categories(name)),score,verification_status,responsible_gambling_impact,published_at,tipsport_fit").gte("discovered_at", from).lt("discovered_at", to).eq("is_relevant", true).in("responsible_gambling_impact", ["positive","neutral"]).not("score","is",null).order("score", { ascending: false, nullsFirst: false }).limit(10),
     db.from("innovation_candidates").select("id", { count: "exact", head: true }).gte("discovered_at", from).lt("discovered_at", to),
     db.from("source_checks").select("id,status").gte("checked_at", from).lt("checked_at", to),
     db.from("companies").select("id", { count: "exact", head: true }).eq("is_active", true),
@@ -57,8 +57,8 @@ async function main() {
     recommendations: selected.filter((item) => item.responsible_gambling_impact !== "negative" && item.tipsport_fit).slice(0, 5).map((item) => ({ title: item.title, recommendation: item.tipsport_fit })),
   };
   const summary = selected.length
-    ? `V období ${weekStart} až ${weekEnd} bylo zaznamenáno ${candidateCount.count ?? 0} kandidátů a ${selected.length} relevantních inovací z evidovaných zdrojů. Report neobsahuje odhadované ani demonstrační položky.`
-    : `V období ${weekStart} až ${weekEnd} nebyla v evidovaných datech nalezena potvrzená relevantní inovace. Zkontrolujte rozsah sběru a stav zdrojů; nedostupnost zdroje není důkazem nečinnosti společnosti.`;
+    ? `V období ${weekStart} až ${weekEnd} bylo zaznamenáno ${candidateCount.count ?? 0} kandidátů a ${selected.length} relevantních inovací z evidovaných zdrojů. Výběr vychází z automatické AI analýzy bez lidského ověření; nejde o demonstrační obsah.`
+    : `V období ${weekStart} až ${weekEnd} nebyla v evidovaných datech nalezena bodovaná inovace vhodná pro TOP 10. Zkontrolujte rozsah sběru a stav zdrojů; nedostupnost zdroje není důkazem nečinnosti společnosti.`;
   const report = await db.from("weekly_reports").upsert({
     week_start: weekStart, week_end: weekEnd, title: `Týdenní report · ${weekStart} – ${weekEnd}`,
     executive_summary: summary, coverage: reportData.coverage, report_data: reportData, generated_at: new Date().toISOString(),
