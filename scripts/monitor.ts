@@ -40,7 +40,7 @@ async function addCandidates(source: SourceRow, entries: ReturnType<typeof parse
       title: entry.title.slice(0, 500),
       url: entry.url,
       content_hash: contentHash,
-      content_text: entry.content.slice(0, 700),
+      content_text: entry.content.slice(0, 1400),
       discovered_image_urls: entry.imageUrls ?? [],
       published_at: entry.publishedAt,
       category,

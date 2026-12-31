@@ -551,3 +551,24 @@ h1 { color: var(--text); font: 800 30px/1.25 "Manrope", sans-serif; letter-spaci
 @media (min-width:621px) and (max-width:1250px) { .innovation-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (min-width:851px) and (max-width:1100px) { .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:620px) { .innovation-modal { padding:18px; } .global-search { height:34px;width:min(34vw,150px); } .innovation-visual {height:180px;} .page-heading h1 {font-size:26px;} }
+
+/* Product detail: scannable facts and honest contextual visuals. */
+.innovation-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:14px 0 16px; }
+.innovation-fact { display:flex; gap:11px; align-items:flex-start; min-width:0; padding:14px 12px; border:1px solid var(--border); border-radius:11px; background:var(--soft); }
+.fact-icon { flex:0 0 34px; width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:var(--panel); color:var(--muted); border:1px solid var(--border); }
+.innovation-fact > div { min-width:0; }
+.innovation-fact dt { font-size:12px; line-height:1.35; color:var(--muted); margin:0 0 5px; }
+.innovation-fact dd { font-size:15px; line-height:1.4; font-weight:650; color:var(--text); margin:0; overflow-wrap:anywhere; }
+.modal-section .original-title { color:var(--muted); font-size:14px; margin:4px 0 12px; overflow-wrap:anywhere; }
+.original-title > span { display:block; font-size:12px; font-weight:650; margin-bottom:3px; }
+.ai-illustration { margin:12px 0 0; min-width:0; }
+.ai-illustration img { width:100%; display:block; aspect-ratio:16/9; object-fit:cover; border-radius:10px; background:var(--soft); }
+.ai-illustration figcaption { font-size:13px; line-height:1.45; color:var(--muted); padding:7px 0 0; }
+.innovation-visual .ai-illustration { margin:0; width:100%; height:100%; position:relative; overflow:hidden; }
+.innovation-visual .ai-illustration img { height:100%; width:100%; object-fit:cover; border-radius:0; }
+.innovation-visual .ai-illustration figcaption { position:absolute; bottom:0; left:0; right:0; margin:0; padding:7px 9px; color:#fff; font-size:11px; background:#0d1523df; }
+.product-gallery .ai-illustration img { object-fit:cover; }
+.product-gallery .image-unavailable { font-size:13px; color:var(--muted); line-height:1.5; }
+.image-unavailable a { display:inline-flex; gap:4px; align-items:center; }
+@media(max-width:720px) { .innovation-facts { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:390px) { .innovation-facts { grid-template-columns:1fr; } }
