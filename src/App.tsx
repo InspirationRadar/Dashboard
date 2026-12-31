@@ -4,7 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, Bot, Building2, CalendarDays, Check,
   ChevronDown, ChevronRight, CircleHelp, Compass, ExternalLink, FileBarChart2, Filter,
-  Globe2, Heart, Image as ImageIcon, LayoutDashboard, Lightbulb, ListFilter, LockKeyhole, LogOut, Menu, Moon, MoreHorizontal, Plus,
+  Globe2, Heart, LayoutDashboard, Lightbulb, ListFilter, LockKeyhole, LogOut, Menu, Moon, MoreHorizontal, Plus,
   Radar, Search, Settings, ShieldCheck, Sparkles, Sun, Tag, Target, TrendingUp, Users, X,
 } from "lucide-react";
 import {
@@ -17,6 +17,7 @@ import { demoCompanies, demoInnovations } from "./data/demo";
 import { supabase } from "./lib/supabase";
 import type { Company, Innovation, Source } from "./lib/types";
 import { cn, formatDate } from "./lib/utils";
+import { illustrationForCategory } from "./lib/illustrations";
 
 const navigation = [
   { section: "PŘEHLED", items: [{ label: "Přehled", icon: LayoutDashboard }, { label: "Produktové inovace", icon: Lightbulb }, { label: "Konkurence", icon: Building2 }, { label: "Startupy", icon: Sparkles }, { label: "Technologičtí dodavatelé", icon: Bot }, { label: "Inspirace mimo obor", icon: Compass }, { label: "Trendy", icon: TrendingUp }, { label: "Týdenní reporty", icon: FileBarChart2 }] },
@@ -213,7 +214,7 @@ function App() {
         const category = item.innovation_category_links?.[0]?.innovation_categories?.name ?? "Nezařazeno";
         const sourceRows = (item.innovation_sources ?? []).flatMap((link: any) => link.sources ? [{ name: link.sources.name, url: link.sources.url, published_at: item.published_at }] : []);
         const approvedImages = (item.innovation_images ?? [])
-          .filter((image: any)=>image.approval_status==="approved" && image.usage_confirmed)
+          .filter((image: any)=>image.approval_status==="approved" && image.usage_confirmed && !!image.license && !!safeHttpUrl(image.url))
           .map((image: any)=>({url:image.url,source_url:image.source_url,attribution:image.attribution,license:image.license,usage_confirmed:true}));
         const directUrl = safeHttpUrl(item.source_url);
         const directSources = directUrl ? [{name:"Původní článek / produkt",url:directUrl,published_at:item.published_at}] : [];
@@ -229,8 +230,8 @@ function App() {
           score_breakdown: item.score_breakdown ?? {}, score: item.score ?? null, verification_status: item.verification_status ?? "Kandidát", publication_method: item.publication_method === "local_ai" ? "local_ai" : "manual",
           source_url: directUrl, source_name: "Původní článek / produkt",
           sources: [...directSources, ...supplementary.map((row: {name:string;url:string;published_at?:string})=>({...row,name:"Doplňkový zdroj: "+row.name}))],
-          product_image_url: approvedImages[0]?.url ?? null,
-          product_image_usage_confirmed: approvedImages.length>0,
+          product_image_url: approvedImages[0]?.url ?? (item.product_image_usage_confirmed && item.product_image_license ? safeHttpUrl(item.product_image_url) : null),
+          product_image_usage_confirmed: approvedImages.length>0 || (!!item.product_image_usage_confirmed && !!item.product_image_license && !!safeHttpUrl(item.product_image_url)),
           product_image_source_url: item.product_image_source_url,
           product_image_attribution: item.product_image_attribution,
           product_image_license: item.product_image_license,
@@ -372,23 +373,31 @@ function StatCard({ label, value, change, icon: Icon, tone, detail }: { label: s
   return <div className="stat-card"><div className="stat-card-top"><span>{label}</span><div className={`stat-icon stat-${tone}`}><Icon size={17} /></div></div><div className="stat-value">{value}</div><div className="stat-meta"><span className="stat-change"><ArrowUpRight size={13} /> {change}</span><span>{detail}</span></div></div>;
 }
 
+function IllustratedVisual({ item }: {item:Innovation}) {
+  return <figure className="ai-illustration">
+    <img src={illustrationForCategory(item.category)} alt={`Tematická ilustrace: ${item.category}`} loading="lazy"/>
+    <figcaption>Ilustrační obrázek vytvořený AI · nejde o skutečný produkt</figcaption>
+  </figure>;
+}
 function ProductVisual({item,image}:{item:Innovation;image?:string|null}) {
   const [failed,setFailed]=useState(false);
   useEffect(()=>setFailed(false),[image]);
   return <div className="innovation-visual">{image&&!failed
     ? <img src={image} alt={`Produktová ukázka: ${item.title}`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>
-    : <div className="visual-fallback"><div className="visual-mark"><Lightbulb size={32}/></div><b>{item.category}</b><span>Ilustrační karta · produktový obrázek není k dispozici</span></div>}</div>;
+    : <IllustratedVisual item={item}/>}</div>;
 }
-function ProductImage({url,alt}:{url:string;alt:string}) {
+function ProductImage({image,item,index}:{image:NonNullable<Innovation["product_images"]>[number];item:Innovation;index:number}) {
   const [failed,setFailed]=useState(false);
-  return failed?<div className="modal-image-placeholder">Obrázek se nepodařilo načíst. Otevřete původní zdroj.</div>:<img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>;
+  useEffect(()=>setFailed(false),[image.url]);
+  if(failed)return <div><IllustratedVisual item={item}/><p className="image-unavailable">Originální obrázek se nepodařilo načíst. <a href={safeHttpUrl(image.source_url) || safeHttpUrl(image.url)} target="_blank" rel="noreferrer">Otevřít u zdroje <ExternalLink size={13}/></a></p></div>;
+  return <figure className="verified-product-image"><a href={safeHttpUrl(image.url)} target="_blank" rel="noreferrer" title="Zvětšit obrázek"><img src={safeHttpUrl(image.url)} alt={`Produktová ukázka ${index+1}`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(true)}/></a><figcaption>Produktový obrázek · {image.attribution || "Autor neuveden"} · {image.license || "Licence neuvedena"}{safeHttpUrl(image.source_url)&&<> · <a href={safeHttpUrl(image.source_url)} target="_blank" rel="noreferrer">Zdroj obrázku</a></>}</figcaption></figure>;
 }
 
 function InnovationCard({ item, rank, onSelect, onFavorite, isFavorite, categoryOptions }: { item: Innovation; rank?: number; onSelect: (item: Innovation) => void; onFavorite: (id: string) => void; isFavorite: boolean; categoryOptions: CategoryOption[] }) {
   const category = categoryOptions.find((entry) => entry.name === item.category) ?? { name: item.category || "Nezařazeno", color: "#75839a", bg: "#edf0f4" };
   const isDemo = item.id.startsWith("demo-");
-  const image = item.product_images?.find((entry) => entry.usage_confirmed && safeHttpUrl(entry.url))?.url
-    ?? (item.product_image_usage_confirmed && safeHttpUrl(item.product_image_url) ? item.product_image_url : null);
+  const image = item.product_images?.find((entry) => entry.usage_confirmed && entry.license && safeHttpUrl(entry.url))?.url
+    ?? (item.product_image_usage_confirmed && item.product_image_license && safeHttpUrl(item.product_image_url) ? item.product_image_url : null);
   return <article className="innovation-card"><div className="innovation-card-top"><div className="company-info"><Logo name={item.company} initials={item.initials} color={item.color} logoUrl={item.logo_url} logoApproved={item.logo_usage_confirmed} /><div><b>{item.company}</b><small>{item.company_type}</small></div></div><div className="card-top-right">{rank && <span className="rank-badge">{isDemo ? "Ukázka" : `#${rank} týdne`}</span>}<button aria-label={isFavorite ? "Odebrat z oblíbených" : "Přidat do oblíbených"} className={cn("icon-btn bookmark-btn", isFavorite && "is-favorite")} onClick={() => onFavorite(item.id)}><Heart size={16} fill={isFavorite ? "currentColor" : "none"} /></button></div></div><ProductVisual item={item} image={image}/><button className="card-title-button" onClick={() => onSelect(item)}><h3>{item.title}</h3></button><p className="innovation-summary">{item.summary || "Shrnutí zatím nebylo doplněno."}</p><div className="innovation-tags"><span className="category-tag" style={{ "--tag-color": category.color, "--tag-bg": category.bg } as CSSProperties}>{item.category}</span><span className="market-tag"><Globe2 size={12} /> {item.market}</span>{isDemo && <span className="demo-tag">Demo</span>}{item.publication_method === "local_ai" && <span className="market-tag"><Sparkles size={12}/>Analyzováno AI</span>}</div><div className="card-bottom"><span className="date-label">{dateLabel(item)}</span>{!isDemo && item.score !== null && <span className="relevance-score"><Target size={14} /><b>{item.score}</b><small>/100</small></span>}{!isDemo && item.score === null && <span className="unevaluated-score">Zatím nevyhodnoceno</span>}<button className="card-open" aria-label="Otevřít detail" onClick={() => onSelect(item)}><ChevronRight size={16} /></button></div></article>;
 }
 
@@ -453,22 +462,40 @@ function ReportsPage({ onNotice }: { onNotice: (message: string) => void }) {
 }
 
 function SettingsPage({ onNotice }: { onNotice: (message: string) => void }) {
-  return <div className="page-enter"><div className="page-heading compact"><div><div className="eyebrow"><span className="eyebrow-dot" /> PREFERENCE PRACOVNÍHO PROSTORU</div><h1>Nastavení</h1><p className="page-subtitle">Nastavení aplikace, zdrojů a hodnoticí metodiky.</p></div></div><div className="settings-layout"><div className="settings-nav"><button className="settings-nav-active"><Settings size={15} /> Obecné</button><button><Tag size={15} /> Hodnocení a kritéria</button><button><Globe2 size={15} /> Monitoring zdrojů</button><button><Users size={15} /> Tým a oprávnění</button><button><ShieldCheck size={15} /> Zodpovědné hraní</button></div><div className="settings-sections"><section className="panel settings-card"><div className="settings-card-heading"><div><h2>Identita aplikace</h2><p>Název a základní vizuální identita se nastavují centrálně.</p></div><span className="soft-badge">BRAND CONFIG</span></div><label className="form-field"><span>Název aplikace</span><input value={brand.name} readOnly /></label><label className="form-field"><span>Organizace</span><input value={brand.organization} readOnly /></label><div className="settings-help">Změňte hodnoty v <code>src/config/brand.ts</code> a znovu sestavte aplikaci.</div></section><section className="panel settings-card"><div className="settings-card-heading"><div><h2>Hodnoticí kritéria</h2><p>Výchozí váhy pro orientační skóre relevance.</p></div><button className="btn-secondary compact-btn" onClick={() => onNotice("Úprava vah bude ukládána do tabulky settings po připojení databáze.")}>Upravit váhy</button></div>{[["Relevance pro Tipsport", "30 %"], ["Originalita", "25 %"], ["Přínos pro uživatele", "20 %"], ["Využitelnost v projektech", "15 %"], ["Technická realizovatelnost", "10 %"]].map(([label, value]) => <div className="weight-row" key={label}><span>{label}</span><b>{value}</b><div className="weight-track"><i style={{ width: value }} /></div></div>)}<div className="settings-help"><ShieldCheck size={14} /> Dopad na zodpovědné hraní se vyhodnocuje samostatně jako podmínka vhodnosti.</div></section><section className="panel settings-card"><div className="settings-card-heading"><div><h2>Databáze a AI</h2><p>Lokální AI, Supabase. Frontend nikdy nepoužívá service-role klíč.</p></div><span className={cn("connection-pill", supabase && "connected")}>{supabase ? "Supabase připojeno" : "Nepřipojeno"}</span></div><div className="settings-help">AI analýza běží lokálně v GitHub Actions bez externí AI API. Dostatečně doložené novinky se publikují automaticky; nejisté signály zůstávají v kontrole výjimek.</div></section></div></div></div>;
+  return <div className="page-enter"><div className="page-heading compact"><div><div className="eyebrow"><span className="eyebrow-dot" /> PREFERENCE PRACOVNÍHO PROSTORU</div><h1>Nastavení</h1><p className="page-subtitle">Nastavení aplikace, zdrojů a hodnoticí metodiky.</p></div></div><div className="settings-layout"><div className="settings-nav"><button className="settings-nav-active"><Settings size={15} /> Obecné</button><button><Tag size={15} /> Hodnocení a kritéria</button><button><Globe2 size={15} /> Monitoring zdrojů</button><button><Users size={15} /> Tým a oprávnění</button><button><ShieldCheck size={15} /> Zodpovědné hraní</button></div><div className="settings-sections"><section className="panel settings-card"><div className="settings-card-heading"><div><h2>Identita aplikace</h2><p>Název a základní vizuální identita se nastavují centrálně.</p></div><span className="soft-badge">BRAND CONFIG</span></div><label className="form-field"><span>Název aplikace</span><input value={brand.name} readOnly /></label><label className="form-field"><span>Organizace</span><input value={brand.organization} readOnly /></label><div className="settings-help">Změňte hodnoty v <code>src/config/brand.ts</code> a znovu sestavte aplikaci.</div></section><section className="panel settings-card"><div className="settings-card-heading"><div><h2>Hodnoticí kritéria</h2><p>Výchozí váhy pro orientační skóre relevance.</p></div><button className="btn-secondary compact-btn" onClick={() => onNotice("Úprava vah bude ukládána do tabulky settings po připojení databáze.")}>Upravit váhy</button></div>{[["Relevance pro Tipsport", "30 %"], ["Originalita", "25 %"], ["Přínos pro uživatele", "20 %"], ["Využitelnost v projektech", "15 %"], ["Technická realizovatelnost", "10 %"]].map(([label, value]) => <div className="weight-row" key={label}><span>{label}</span><b>{value}</b><div className="weight-track"><i style={{ width: value }} /></div></div>)}<div className="settings-help"><ShieldCheck size={14} /> Dopad na zodpovědné hraní se vyhodnocuje samostatně jako podmínka vhodnosti.</div></section><section className="panel settings-card"><div className="settings-card-heading"><div><h2>Databáze a AI</h2><p>Lokální AI, Supabase. Frontend nikdy nepoužívá service-role klíč.</p></div><span className={cn("connection-pill", supabase && "connected")}>{supabase ? "Supabase připojeno" : "Nepřipojeno"}</span></div><div className="settings-help">AI analýza běží lokálně v GitHub Actions bez externí AI API. Konkrétní produktové funkce se publikují automaticky. Běžné zprávy a signály bez doložené funkce se nezobrazují; ruční schvalování inovací není nutné.</div></section></div></div></div>;
 }
 
 function InnovationModal({ item, onHide, onClose, onFavorite, isFavorite, onNotice, categoryOptions }: { item: Innovation; onHide?: (id: string) => void; onClose: () => void; onFavorite: (id: string) => void; isFavorite: boolean; onNotice: (message: string) => void; categoryOptions: CategoryOption[] }) {
   useEffect(() => { const close = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, [onClose]);
   const category = categoryOptions.find((entry) => entry.name === item.category) ?? { name: item.category || "Nezařazeno", color: "#75839a", bg: "#edf0f4" };
   const isDemo = item.id.startsWith("demo-");
-  const images = (item.product_images ?? []).filter((image) => image.usage_confirmed && safeHttpUrl(image.url));
+  const images = (item.product_images ?? []).filter((image) => image.usage_confirmed && image.license && safeHttpUrl(image.url));
   if (!images.length && item.product_image_usage_confirmed && safeHttpUrl(item.product_image_url) && item.product_image_license) {
     images.push({ url: item.product_image_url!, source_url: item.product_image_source_url, attribution: item.product_image_attribution, license: item.product_image_license, usage_confirmed: true });
   }
   const scoreLabels: Record<string, string> = { tipsport_relevance: "Relevance pro Tipsport · 30 %", originality: "Originalita · 25 %", user_benefit: "Přínos pro uživatele · 20 %", project_fit: "Využitelnost v projektech · 15 %", technical_feasibility: "Technická realizovatelnost · 10 %" };
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="innovation-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-topline"><span className="eyebrow"><span className="eyebrow-dot" /> DETAIL INOVACE</span>{onHide && !isDemo && <button className="btn-secondary compact-btn" onClick={()=>void onHide(item.id)}>Skrýt inovaci</button>}<button className="icon-btn" onClick={onClose} aria-label="Zavřít detail"><X size={19} /></button></div><div className="modal-company"><Logo name={item.company} initials={item.initials} color={item.color} logoUrl={item.logo_url} logoApproved={item.logo_usage_confirmed} size="lg" /><div><b>{item.company}</b><span>{item.company_type} · {item.market || "Trh neuveden"}</span></div></div><h2 id="modal-title">{item.title}</h2><div className="modal-meta"><span className="category-tag" style={{ "--tag-color": category.color, "--tag-bg": category.bg } as CSSProperties}>{category.name}</span><span>{item.published_at ? formatDate(item.published_at) : "Datum zveřejnění neuvedeno"}</span><span className="verification-tag"><span /> {item.publication_method === "local_ai" ? "Automatická AI analýza" : classificationLabel(item.verification_status)}</span>{!isDemo && item.score !== null && <span className="relevance-score"><Target size={14} /><b>{item.score}</b><small>/100</small></span>}{!isDemo && item.score === null && <span className="unevaluated-score">Zatím nevyhodnoceno</span>}</div>{isDemo && <div className="modal-demo-note"><CircleHelp size={15} /><span>Demonstrační mechanika bez tvrzení o existujícím produktu. Všechna produktová a tržní data jsou pouze ukázková.</span></div>}
-    <div className="modal-section"><h3>Základní informace</h3><p>Společnost: <b>{item.company}</b> · Země původu: {item.country || "Neuvedeno"} · Produkt: {item.company_type} · Trh: {item.market || "Zatím nedoloženo"} · Stav: {classificationLabel(item.verification_status)}</p>{item.original_source_title && item.original_source_title!==item.title && <p>Původní název: {item.original_source_title}</p>}<p>Datum objevení: {item.discovered_at ? formatDate(item.discovered_at) : "Neuvedeno"} · Datum publikace zdroje: {item.published_at ? formatDate(item.published_at) : "Neuvedeno"}</p>{safeHttpUrl(item.source_url)&&<a className="btn-primary origin-source-button" href={safeHttpUrl(item.source_url)} target="_blank" rel="noreferrer">Otevřít původní zdroj <ExternalLink size={14}/></a>}</div>
+    <div className="modal-section"><h3>Základní informace</h3>
+      <dl className="innovation-facts">
+        {[
+          {label:"Společnost",value:item.company,icon:Building2},
+          {label:"Země původu",value:item.country,icon:Globe2},
+          {label:"Typ společnosti / produktu",value:item.company_type,icon:Tag},
+          {label:"Trh",value:item.market,icon:Compass},
+          {label:"Stav",value:classificationLabel(item.verification_status),icon:Activity},
+          {label:"Produktová kategorie",value:item.category,icon:Lightbulb},
+          {label:"Datum objevení",value:item.discovered_at?formatDate(item.discovered_at):null,icon:CalendarDays},
+          {label:"Publikace zdroje",value:item.published_at?formatDate(item.published_at):null,icon:CalendarDays},
+        ].map(({label,value,icon:Icon})=><div key={label} className="innovation-fact"><span className="fact-icon"><Icon size={18}/></span><div><dt>{label}</dt><dd>{value||"Neuvedeno"}</dd></div></div>)}
+      </dl>
+      {item.original_source_title && item.original_source_title!==item.title && <p className="original-title"><span>Původní název</span>{item.original_source_title}</p>}
+      {safeHttpUrl(item.source_url)&&<a className="btn-primary origin-source-button" href={safeHttpUrl(item.source_url)} target="_blank" rel="noreferrer">Otevřít původní zdroj <ExternalLink size={14}/></a>}
+    </div>
     <div className="modal-section"><h3>Stručné shrnutí</h3><p>{item.summary || "Zatím nedoloženo."}</p></div>
-    <div className="modal-section"><h3>Vizuální ukázka</h3>{images.length ? <div className="product-gallery">{images.map((image, index) => <figure key={`${image.url}-${index}`}><a href={safeHttpUrl(image.url)} target="_blank" rel="noreferrer" title="Zvětšit obrázek"><ProductImage url={safeHttpUrl(image.url)} alt={`Produktová ukázka ${index + 1}`}/></a><figcaption>{image.attribution || "Autor neuveden"} · {image.license || "Licence neuvedena"}{safeHttpUrl(image.source_url)&&<> · <a href={safeHttpUrl(image.source_url)} target="_blank" rel="noreferrer">Zdroj obrázku</a></>}</figcaption></figure>)}</div> : <div className="modal-image-placeholder"><ImageIcon size={22} /><span>Produktový obrázek není dostupný k vložení.</span></div>}{!images.length && (item.image_reference_urls??[]).slice(0,3).map((url,index)=><a key={url} className="source-link" href={safeHttpUrl(url)} target="_blank" rel="noreferrer">Otevřít nalezený obrázek u zdroje {index+1} <ExternalLink size={14}/></a>)}</div>
+    <div className="modal-section"><h3>Vizuální ukázka</h3>
+      {images.length ? <div className="product-gallery">{images.map((image,index)=><ProductImage key={`${image.url}-${index}`} image={image} item={item} index={index}/>)}</div> : <IllustratedVisual item={item}/>}
+      {(item.image_reference_urls??[]).filter(url=>!!safeHttpUrl(url)&&!images.some(image=>image.url===url)).slice(0,3).map((url,index)=><a key={url} className="source-link" href={safeHttpUrl(url)} target="_blank" rel="noreferrer">Otevřít nalezený obrázek u zdroje {index+1} <ExternalLink size={14}/></a>)}
+    </div>
     <div className="modal-section"><h3>Podrobný popis</h3><p>{item.description || "Zdroj neuvádí další podrobnosti."}</p></div><div className="modal-section"><h3>Jak to funguje</h3><p>{item.how_it_works || item.description || "Konkrétní mechanika nebyla ve zdrojích zatím doložena."}</p></div>
     <div className="modal-section"><h3>V čem je inovace originální</h3><p>{item.what_is_original || "Originalita nebyla samostatně vyhodnocena."}</p></div>
     <div className="modal-section"><h3>Přínos pro uživatele</h3><p>{item.user_benefit || item.problem_solved || "Přínos pro uživatele zatím nebyl doložen."}</p></div>

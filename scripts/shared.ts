@@ -209,7 +209,7 @@ export function parseFeed(xml: string, feedUrl: string) {
       const u=remember(raw);
       if(u && url)imagePermissions.push({image_url:u,source_url:url,attribution:credit.slice(0,200),license});
     }
-    return { title: plain(value("title")) || "Bez názvu", url, content: content.slice(0, 700), publishedAt, imageUrls: imageUrls.slice(0,8), imagePermissions: imagePermissions.slice(0,4) };
+    return { title: plain(value("title")) || "Bez názvu", url, content: content.slice(0, 1400), publishedAt, imageUrls: imageUrls.slice(0,8), imagePermissions: imagePermissions.slice(0,4) };
   }).filter((entry) => /^https?:\/\//i.test(entry.url));
 }
 
