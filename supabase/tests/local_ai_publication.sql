@@ -10,6 +10,8 @@ insert into public.innovation_candidates(id,source_id,title,url,content_text,pub
   'Betano uvedlo novou bezplatnou funkci pro skupiny přátel.','now','[]'),
  ('10000000-0000-0000-0000-000000000013','10000000-0000-0000-0000-000000000001','Betano uvedlo novou funkci','https://example.test/article/3',
   'Betano uvedlo novou bezplatnou funkci pro skupiny přátel.','now','[]');
+update public.innovation_candidates set local_analysis_state='exception', ai_analysis='{"model":"legacy"}'
+where id='10000000-0000-0000-0000-000000000013';
 insert into public.market_radar_image_permissions(image_url,source_url,attribution,license)
   values ('https://example.test/approved.png','https://example.test/article/1','Synthetic fixture','Test permission');
 select set_config('test.local_company',(select id::text from public.companies where name='Betano'),true);
@@ -18,7 +20,7 @@ select set_config('test.local_analysis',jsonb_build_object(
  'evidence','Betano uvedlo novou bezplatnou funkci pro skupiny přátel.',
  'summary','Testovací doložené shrnutí.','what_is_original','Nová bezplatná skupinová funkce.',
  'user_benefit','Skupiny pro přátele podporují komunikaci.','tipsport_fit','Inspirace pro nesázkovou komunitu.',
- 'responsible_gambling_impact','neutral','score',100,
+ 'responsible_gambling_impact','neutral','score',100,'summary_quality','generated','language','cs',
  'score_breakdown',(select jsonb_object_agg(k,jsonb_build_object('score',80,'rationale','Doložené testovací odůvodnění.')) from
  (values ('tipsport_relevance'),('originality'),('user_benefit'),('project_fit'),('technical_feasibility')) d(k))
 )::text,true);
@@ -36,11 +38,11 @@ do $$ declare new_id uuid; begin
     perform public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000012',current_setting('test.local_company')::uuid,current_setting('test.local_analysis')::jsonb);
     raise exception 'Unpermitted source published' using errcode='XX000';
   exception when raise_exception then null; end;
-  begin
-    perform public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000013',current_setting('test.local_company')::uuid,
-      current_setting('test.local_analysis')::jsonb||jsonb_build_object('evidence','Invented evidence not in the original article.'));
-    raise exception 'Invented evidence published' using errcode='XX000';
-  exception when raise_exception then null; end;
+  perform set_config('test.low_innovation',public.market_radar_publish_local_candidate(
+    '10000000-0000-0000-0000-000000000013',null,
+    current_setting('test.local_analysis')::jsonb||jsonb_build_object('category','not-in-catalog','evidence','Invented evidence not in the original article.',
+      'score_breakdown','{}'::jsonb,'responsible_gambling_impact','negative','summary_quality','generated','language','cs')
+    )::text,true);
   new_id:=public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000011',current_setting('test.local_company')::uuid,current_setting('test.local_analysis')::jsonb);
   if new_id is null or new_id<>public.market_radar_publish_local_candidate('10000000-0000-0000-0000-000000000011',current_setting('test.local_company')::uuid,current_setting('test.local_analysis')::jsonb) then
     raise exception 'Auto-publish is not idempotent';
@@ -49,6 +51,12 @@ do $$ declare new_id uuid; begin
 end $$;
 reset role;
 do $$ declare new_id uuid:=current_setting('test.local_innovation')::uuid; begin
+  if not exists(select 1 from public.innovations i join public.innovation_category_links l on l.innovation_id=i.id
+    join public.innovation_categories c on c.id=l.category_id where i.id=current_setting('test.low_innovation')::uuid
+    and i.company_id is null and i.is_relevant and i.score is null and i.verification_status='unverified_candidate'
+    and i.responsible_gambling_impact='negative' and c.name='Ostatní inspirace') then
+    raise exception 'Uncertain low score/unknown company exception was not published correctly';
+  end if;
   if not exists(select 1 from public.innovations where id=new_id and publication_method='local_ai'
     and score=80 and source_url='https://example.test/article/1') then
     raise exception 'Wrong publication method, score or source';
@@ -60,6 +68,29 @@ do $$ declare new_id uuid:=current_setting('test.local_innovation')::uuid; begin
   if not exists(select 1 from public.innovation_category_links where innovation_id=new_id) or
      not exists(select 1 from public.innovation_sources where innovation_id=new_id) then
     raise exception 'Links missing';
+  end if;
+end $$;
+-- Simulate an old automatically published card that was hidden by an administrator.
+update public.innovations set is_relevant=false where id=current_setting('test.local_innovation')::uuid;
+update public.innovation_candidates set ai_analysis=ai_analysis-'language'
+where id='10000000-0000-0000-0000-000000000011';
+set local role service_role;
+do $$ declare refreshed uuid; begin
+  refreshed:=public.market_radar_publish_local_candidate(
+    '10000000-0000-0000-0000-000000000011',current_setting('test.local_company')::uuid,
+    current_setting('test.local_analysis')::jsonb||jsonb_build_object('summary','Aktualizované české shrnutí.'));
+  if refreshed<>current_setting('test.local_innovation')::uuid then
+    raise exception 'Refresh changed the original identity';
+  end if;
+end $$;
+reset role;
+do $$ begin
+  if not exists(select 1 from public.innovations where id=current_setting('test.local_innovation')::uuid
+      and not is_relevant and summary='Aktualizované české shrnutí.') then
+    raise exception 'Refresh overwrote visibility or failed to update summary';
+  end if;
+  if (select count(*) from public.innovation_images where innovation_id=current_setting('test.local_innovation')::uuid)<>1 then
+    raise exception 'Refresh duplicated images';
   end if;
 end $$;
 rollback;

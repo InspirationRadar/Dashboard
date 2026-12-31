@@ -52,3 +52,13 @@ describe("bounded source material and image leads",()=>{
     expect(item.imageUrls).toEqual(["https://example.test/image.jpg","https://example.test/thumb.jpg"]);
   });
 });
+
+it("discovers inline product visuals, only records explicit image-level commercial-friendly licenses",()=>{
+  const xml=`<rss><item><title>News</title><link>https://example.test/news/item</link>
+  <description><![CDATA[<img src="/preview.png"/>]]></description>
+  <media:content type="image/png" url="https://example.test/actual.png"><media:credit>Example owner</media:credit><media:license href="https://creativecommons.org/licenses/by/4.0/"/></media:content>
+  <media:content type="image/png" url="https://example.test/other.png"><media:credit>Example owner</media:credit><media:license href="https://creativecommons.org/licenses/by-nc/4.0/"/></media:content></item></rss>`;
+  const [item]=parseFeed(xml,"https://example.test/feed");
+  expect(item.imageUrls).toContain("https://example.test/preview.png");
+  expect(item.imagePermissions).toEqual([{image_url:"https://example.test/actual.png",source_url:"https://example.test/news/item",attribution:"Example owner",license:"https://creativecommons.org/licenses/by/4.0/"}]);
+});

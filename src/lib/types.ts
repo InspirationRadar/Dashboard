@@ -16,6 +16,8 @@ export type Innovation = {
   publication_method?: "manual" | "local_ai";
   source_url: string;
   source_name: string;
+  original_source_title?: string | null;
+  image_reference_urls?: string[];
   initials: string;
   color: string;
   logo_url?: string | null;
