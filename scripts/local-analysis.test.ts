@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assess, companyOptions, concreteUrl, buildPrompt, buildScreeningPrompt, isCzech, isGoodTitle, isResultsHeadline, validateScreening, type Candidate } from "./local-analysis";
+import { assess, companyOptions, concreteUrl, buildPrompt, buildScreeningPrompt, isCzech, isGoodTitle, isResultsHeadline, validateScreening, evidencePassages, verifiedRecapScreening, type Candidate } from "./local-analysis";
 import { relevanceDimensions } from "../src/lib/scoring";
 const candidate: Candidate = {
   id:"c",title:"TestSport uvedl novou funkci pro komunitu",
@@ -25,11 +25,35 @@ describe("automatic innovation screening and Czech publication v2",()=>{
     expect(result.analysis.quality_version).toBe("2");
     expect(result.analysis).not.toHaveProperty("product_images");
   });
-  it("filters a false product claim with invented evidence",()=>{
+  it("never publishes invented evidence; invalid model output can be retried",()=>{
     const raw=modelResult();raw.screening.evidence="This sentence is not in the original article.";
+    expect(()=>assess(raw,candidate,catalog,categories)).toThrow("platný úryvek");
+    expect(()=>validateScreening({decision:"transferable_feature",evidence_id:"s999"},candidate)).toThrow("platný úryvek");
+  });
+  it("selects source passages by ID and passes literal evidence to the database",()=>{
+    const passage=evidencePassages(candidate)[0];
+    const raw={...modelResult(),screening:{decision:"product_innovation",evidence_id:passage.id,reason:"Článek popisuje novou funkci."}};
     const result=assess(raw,candidate,catalog,categories);
-    expect(result.publish).toBe(false);expect(result.filtered).toBe(true);
-    expect(result.analysis.screening_decision).toBe("insufficient_evidence");
+    expect(result.publish).toBe(true);
+    expect(result.analysis.evidence).toBe(passage.text);
+    expect(validateScreening(validateScreening(raw.screening,candidate),candidate).evidence).toBe(passage.text);
+    const long={...candidate,content_text:("A long source sentence describes a useful product feature and more details. ").repeat(24)};
+    const source=(long.title+" "+long.content_text.slice(0,1400)).replace(/\s+/g," ").trim();
+    const passages=evidencePassages(long);
+    expect(passages.length).toBeGreaterThan(1);
+    expect(passages.every(p=>p.text.length>=25&&p.text.length<=200&&source.includes(p.text))).toBe(true);
+  });
+  it("restores only the explicitly verified official Lichess recap with stored evidence",()=>{
+    const recap={...candidate,url:"https://lichess.org/@/Lichess/blog/your-2026-lichess-recap/ZL05aZfs",title:"Your 2026 Lichess Recap",content_text:"Explore your personal chess activity, statistics and favorite openings from 2026."};
+    const raw={...modelResult(),screening:{decision:"insufficient_evidence",evidence:"",reason:"Chybí úryvek."}};
+    const result=assess(raw,recap,catalog,categories);
+    expect(result.publish).toBe(true);
+    expect(result.analysis.category).toBe("Personalizace");
+    expect(result.analysis.title).toBe("Osobní roční přehled Lichess 2026");
+    expect(result.analysis.screening_decision).toBe("transferable_feature");
+    expect(verifiedRecapScreening({...recap,url:"https://example.test/other/recap"})).toBeNull();
+    expect(verifiedRecapScreening({...recap,url:recap.url.replace("@","%40")})).not.toBeNull();
+    expect(verifiedRecapScreening({...recap,content_text:null})).toBeNull();
   });
   it("rejects the exact tournament report headline even if the model claims it is a feature",()=>{
     const news={...candidate,title:"WCC 2026 Round 13: GM Javokhir Sindarov Is the 19th Undisputed World Champion",content_text:"Follow the games and results on the official tournament page."};
