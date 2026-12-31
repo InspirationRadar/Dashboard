@@ -206,7 +206,13 @@ Přihlášení, profily, schvalování uživatelů, oblíbené položky, automat
 
 ### Metodika kvality v2
 
-1. První samostatný krok lokálního Qwen modelu rozhoduje o produktovém signálu (nová funkce / přenositelná existující funkce / zpráva / nedostatek podkladů). Kladné rozhodnutí vyžaduje doslovnou citaci ze zdrojového titulku nebo úryvku. Jednoznačné titulky sportovních výsledků se vyřazují i bez běhu modelu.
+1. První samostatný krok lokálního Qwen modelu rozhoduje o produktovém signálu (nová funkce / přenositelná existující funkce / zpráva / nedostatek podkladů). Kladné rozhodnutí vyžaduje doslovný úryvek ze zdroje, který model vybírá podle ID z nabídky. Program přebírá skutečný text úryvku a databáze dál ověřuje jeho shodu. Neplatný výběr se opakuje, nikoli nevratně vyřadí. Jednoznačné titulky sportovních výsledků se vyřazují i bez běhu modelu.
 2. Druhý krok připraví českou analýzu pouze pozitivních nálezů. Následuje krátká jazyková redakce titulku a shrnutí. Název pojmenovává funkci místo doslovného překladu; zachovává jména a ověřuje čísla. Jazyková a obsahová pravidla jsou pomocné filtry, nikoliv záruka bezchybné češtiny ani správnosti klasifikace. Chybný český výstup čeká na automatické opakování, nikoli na lidské schválení.
 3. Devět původních AI ilustrací je součástí frontend buildu. Výběr odpovídá produktové kategorii, nikoli přesnému vzhledu konkrétního produktu. Nevyžaduje žádný klíč ani generování při každém běhu. Skutečný obrázek má přednost pouze s doloženým oprávněním; nefunkční URL automaticky přepne na ilustraci.
 4. Základní metadata jsou v responzivní mřížce dlaždic. Chybějící údaje zůstávají neuvedené. Podrobná kritéria relevance a váhy zůstávají stávající; rozšířená metodika Tipsportu přijde později.
+
+### Oprava výběru důkazů v2.1 (po PR #5)
+
+Nahrajte změněné soubory do nové větve z aktuální main, otevřete PR, počkejte na obě zelené kontroly a sloučte. Neprovádí se žádná nová migrace schématu. Po nasazení a mimo probíhající AI běhy spusťte jednou `supabase/manual/restore_lichess_recap.sql` v Supabase SQL Editoru. Skript obnovuje pouze výslovně požadovaný oficiální roční přehled Lichess vyřazený pro nedoloženou evidenci. Původní automatickou kartu (pokud existuje) znovu zviditelní se stejným ID a připraví na aktualizaci. Spusťte AI Innovation Analysis na main v režimu publish, batch 5. Pokud se kandidát neobnovil, ověřte jeho stav a uložený text; neresetujte všechny vyřazené kandidáty.
+
+AI nově vybírá identifikátor skutečného úryvku; chyba formátu se opakuje, zatímco zpravodajství zůstává vyřazené. Pro dříve ověřený konkrétní článek Your 2026 Lichess Recap existuje úzká výjimka s uvedením zdroje, která stále vyžaduje skutečný uložený úryvek. Ostatní roční přehledy se standardně posuzují automaticky.
